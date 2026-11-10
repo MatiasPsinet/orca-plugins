@@ -3,5 +3,41 @@
   "catalogVersion": 2,
   "name": "Plugins PSINet",
   "owner": "psinet",
-  "plugins": []
+  "plugins": [
+    {
+      "id": "psinet.entorno-local",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/MatiasPsinet/orca-plugins.git",
+        "ref": "main",
+        "path": "plugins/entorno-local"
+      },
+      "description": "Detecta los repos y servicios de tu carpeta de desarrollo: salud en la barra de estado, reiniciar y traer dev desde un panel.",
+      "categories": ["panels"],
+      "releases": [
+        {
+          "version": "0.10.0",
+          "commit": "f283ec8f47a3f1e3a3c54d9311f66eddc5d03e19",
+          "contentHash": "10d21413f956fbd59d7bce7b9e2c9a3b84cf841f0bd450a08f24c3133b332c42",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Entorno Local",
+          "contributes": [
+            { "kind": "panels", "name": "Repos" },
+            { "kind": "commands", "name": "Entorno local: verificar servicios ahora" },
+            { "kind": "commands", "name": "Entorno local: abrir reporte de sincronización" },
+            { "kind": "statusBarItems", "name": "Servicios …" }
+          ],
+          "capabilities": [
+            "notifications:show",
+            "workspace:read",
+            "workspace:write",
+            "settings:own",
+            "terminal:read",
+            "terminal:send"
+          ]
+        }
+      ]
+    }
+  ]
 }
