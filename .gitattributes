@@ -1,0 +1,3 @@
+# Sin conversión de fin de línea: el contentHash de cada release se calcula sobre los
+# bytes del commit, y Orca rechaza la instalación si no coinciden.
+* -text

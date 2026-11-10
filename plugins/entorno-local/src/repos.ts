@@ -1,0 +1,159 @@
+import type { PlanTraerDev, RepoRow, RepoSnapshot } from './protocol'
+import { nombreCorto } from './descubrir'
+
+// Viene del ajuste "carpetaRaiz"; el worker la fija al activarse y cuando cambia en Settings.
+let raiz = ''
+/** Acepta la ruta como suele pegarse: con comillas ("Copiar como ruta" de Windows) o barra final. */
+export const normalizarRaiz = (valor: unknown) =>
+  typeof valor === 'string' ? valor.trim().replace(/^["']+|["']+$/g, '').trim().replace(/[\\/]+$/, '') : ''
+export const fijarRaiz = (valor: unknown) => {
+  raiz = normalizarRaiz(valor)
+}
+export const carpetaRaiz = () => raiz
+export const estadoPath = () => `${raiz}\\Sync\\estado-actual.json`
+export const REPORTE_RELATIVO = 'Sync/reporte.md'
+
+type RawRepo = {
+  repo: string
+  fetchOk?: boolean
+  rama?: string
+  cambiosSinCommit?: number
+  devLocalAtrasado?: number
+  ramaAtrasadaRespectoDev?: number
+  ramaConConflictos?: boolean
+  archivosEnConflicto?: string[]
+  migracionesDeMiRama?: string[]
+  migracionesNuevasEnDev?: string[]
+  bdLeida?: boolean
+  errorBd?: string
+  migracionesPendientesEnBd?: string[]
+  commitsNuevos?: string[] | string | null
+  archivosQueRequierenAccion?: { tipo: string; archivo: string }[] | { tipo: string; archivo: string }
+  comandoAplicar?: string
+}
+
+function planTraerDev(r: RawRepo, sinCommit: number): PlanTraerDev | null {
+  if (r.rama !== 'dev' || sinCommit > 0 || (r.devLocalAtrasado ?? 0) === 0) return null
+  const tipos = new Set(asList(r.archivosQueRequierenAccion).map(a => a.tipo))
+  const hayMigraciones = tipos.has('migracion') || asList(r.migracionesPendientesEnBd).length > 0
+  // El script lo escribe como "cd <repo>; dotnet ef database update ..."; la terminal ya está en el repo.
+  const ef = r.comandoAplicar?.match(/dotnet ef .*/)?.[0] ?? null
+  return {
+    restore: tipos.has('paquetes-dotnet'),
+    npm: tipos.has('paquetes-npm'),
+    migraciones: hayMigraciones ? ef : null,
+    configuracion: tipos.has('configuracion'),
+  }
+}
+
+const MAX_LISTA = 8
+
+function lista(items: string[], vineta = '• '): string[] {
+  const visibles = items.slice(0, MAX_LISTA).map(i => `${vineta}${i}`)
+  return items.length > MAX_LISTA ? [...visibles, `…y ${items.length - MAX_LISTA} más`] : visibles
+}
+
+const plural = (n: number, singular: string, plural: string) => `${n} ${n === 1 ? singular : plural}`
+
+// Formato del script: "sha|fecha|autor|mensaje".
+function commit(linea: string): string {
+  const [, fecha, autor, ...mensaje] = linea.split('|')
+  return mensaje.length ? `${mensaje.join('|')} (${autor}, ${fecha})` : linea
+}
+
+function detalleAtraso(r: RawRepo, rama: string, atraso: number): string {
+  const lineas: string[] = []
+  if (r.fetchOk === false) lineas.push('No se pudo hacer fetch de origin/dev; el dato puede estar viejo.')
+
+  if (rama === 'dev') {
+    if (atraso === 0) lineas.push('dev local al día con origin/dev.')
+    else {
+      lineas.push(`dev local está ${plural(atraso, 'commit', 'commits')} detrás de origin/dev:`)
+      lineas.push(...lista(asList(r.commitsNuevos).map(commit)))
+    }
+  } else {
+    lineas.push(atraso === 0
+      ? `La rama ${rama} está al día con origin/dev.`
+      : `La rama ${rama} está ${plural(atraso, 'commit', 'commits')} detrás de origin/dev.`)
+    const conflictos = asList(r.archivosEnConflicto)
+    if (r.ramaConConflictos) lineas.push('', 'Chocaría con dev en:', ...lista(conflictos))
+    const migracionesDev = asList(r.migracionesNuevasEnDev)
+    if (migracionesDev.length && asList(r.migracionesDeMiRama).length) {
+      lineas.push('', 'Llegaron migraciones a dev; regenera la de tu rama antes del PR:', ...lista(migracionesDev.map(archivo)))
+    }
+  }
+
+  const accion = asList(r.archivosQueRequierenAccion)
+  if (accion.length) lineas.push('', 'Después del pull requieren acción:', ...lista(accion.map(a => `${a.tipo}: ${archivo(a.archivo)}`)))
+  if (atraso > 0 && rama === 'dev') lineas.push('', 'Se trae con: git pull --ff-only origin dev')
+  return lineas.join('\n')
+}
+
+const archivo = (ruta: string) => ruta.split('/').pop() ?? ruta
+
+function detalleBd(r: RawRepo): string {
+  if (r.bdLeida === undefined) return 'Este repo no tiene base de datos.'
+  if (!r.bdLeida) return `No se pudo leer el estado de la BD.${r.errorBd ? `\n${r.errorBd.slice(0, 300)}` : ''}`
+  const pendientes = asList(r.migracionesPendientesEnBd)
+  if (pendientes.length === 0) return 'BD al día: todas las migraciones aplicadas.'
+  return [
+    `${plural(pendientes.length, 'migración pendiente', 'migraciones pendientes')} en tu BD:`,
+    ...lista(pendientes),
+    '',
+    'Se aplica con: dotnet ef database update',
+  ].join('\n')
+}
+
+function detalleCambios(n: number, rama: string): string {
+  return n === 0
+    ? `Sin cambios sin commit en ${rama}.`
+    : `${plural(n, 'archivo', 'archivos')} con cambios sin commit en ${rama}.`
+}
+
+
+const asList =<T>(value: T[] | T | undefined | null): T[] =>
+  value == null ? [] : Array.isArray(value) ? value : [value]
+
+export function parseSnapshot(json: string, actualizadoEn: number): RepoSnapshot {
+  // PowerShell puede escribir el JSON con BOM.
+  const data = JSON.parse(json.replace(/^\uFEFF/, '')) as { repos: RawRepo[] | RawRepo }
+  const avisos: string[] = []
+
+  const filas: RepoRow[] = asList(data.repos).map(r => {
+    const nombre = nombreCorto(r.repo)
+    const rama = r.rama || '(sin rama)'
+    const enHistoria = rama !== 'dev'
+
+    if (r.fetchOk === false) avisos.push(`${nombre}: no se pudo hacer fetch de origin/dev`)
+    if (r.ramaConConflictos) {
+      const archivos = asList(r.archivosEnConflicto)
+      avisos.push(`${nombre}: la rama ${rama} chocaría con dev${archivos.length ? ` en ${archivos.join(', ')}` : ''}`)
+    }
+    if (asList(r.migracionesDeMiRama).length && asList(r.migracionesNuevasEnDev).length) {
+      avisos.push(`${nombre}: llegaron migraciones nuevas a dev; regenera la migración de ${rama} antes del PR`)
+    }
+    if (r.bdLeida === false) avisos.push(`${nombre}: no se pudo leer el estado de la BD`)
+
+    const pendientes = asList(r.migracionesPendientesEnBd).length
+    if (pendientes > 0) avisos.push(`${nombre}: ${pendientes} migración(es) pendiente(s) en tu BD`)
+
+    const sinCommit = r.cambiosSinCommit ?? 0
+    const atraso = enHistoria ? (r.ramaAtrasadaRespectoDev ?? 0) : (r.devLocalAtrasado ?? 0)
+    return {
+      repo: nombre,
+      carpeta: r.repo,
+      rama,
+      sinCommit,
+      atraso,
+      pendientesBd: r.bdLeida === undefined ? null : r.bdLeida ? pendientes : null,
+      detalle: {
+        sinCommit: detalleCambios(sinCommit, rama),
+        atraso: detalleAtraso(r, rama, atraso),
+        bd: detalleBd(r),
+      },
+      traerDev: planTraerDev(r, sinCommit),
+    }
+  })
+
+  return { actualizadoEn, filas, avisos }
+}

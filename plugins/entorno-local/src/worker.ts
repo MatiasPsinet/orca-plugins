@@ -1,0 +1,461 @@
+import type { OrcaWorkerApi } from 'orca/worker'
+import { execFile } from 'node:child_process'
+import { readFile, readdir, stat } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import './protocol'
+import type { Aviso, Configuracion, EstadoServicios, Lote, PlanTraerDev, RepoDetectado, ServiceResult, Trabajo } from './protocol'
+import { REPORTE_RELATIVO, carpetaRaiz, estadoPath, fijarRaiz, normalizarRaiz, parseSnapshot } from './repos'
+import { detectar, guardarElegidos, leerElegidos, visibles } from './descubrir'
+import {
+  carpeta, comandoArranque, comandoTraerDev, enPrompt, servicioDe, terminalDelRepo, tituloTerminal, ultimoError,
+} from './servicios'
+import type { Service, TerminalListada } from './servicios'
+
+const REFRESH_TIMEOUT_MS = 110_000
+const CLI_TIMEOUT_MS = 20_000
+const PROMPT_TIMEOUT_MS = 30_000
+const ARRANQUE_TIMEOUT_MS = 180_000
+// Pull + restore + migraciones + build pueden tardar bastante más que un arranque.
+const TRAER_DEV_TIMEOUT_MS = 480_000
+
+const SIN_RAIZ = 'Configura la carpeta raíz de los repos en Settings → Plugins → Entorno Local.'
+
+/** El estado que dejó el script, solo con los repos que se eligieron mostrar. */
+async function leerSnapshot(carpetasVisibles: string[]) {
+  if (!carpetaRaiz()) return null
+  try {
+    const [json, info] = await Promise.all([readFile(estadoPath(), 'utf8'), stat(estadoPath())])
+    const snapshot = parseSnapshot(json, info.mtimeMs)
+    return { ...snapshot, filas: snapshot.filas.filter(f => carpetasVisibles.includes(f.carpeta)) }
+  } catch {
+    return null
+  }
+}
+
+const proceso = (globalThis as any).process as { env?: Record<string, string>; execPath?: string } | undefined
+
+// El worker corre sin APPDATA ni USERPROFILE, y la CLI de Orca los necesita para encontrar la app.
+// homedir() en Windows cae a la API del sistema cuando falta la variable.
+const PERFIL = proceso?.env?.USERPROFILE || homedir()
+const ENTORNO_USUARIO: Record<string, string> = {
+  USERPROFILE: PERFIL,
+  HOMEDRIVE: PERFIL.slice(0, 2),
+  HOMEPATH: PERFIL.slice(2),
+  APPDATA: proceso?.env?.APPDATA || `${PERFIL}\\AppData\\Roaming`,
+  LOCALAPPDATA: proceso?.env?.LOCALAPPDATA || `${PERFIL}\\AppData\\Local`,
+}
+const entorno = () => ({ ...proceso?.env, ...ENTORNO_USUARIO })
+
+const existe = (ruta: string) => stat(ruta).then(() => true, () => false)
+
+/** Junto al ejecutable de Orca (instalación por usuario o de sistema), y si no, el del PATH. */
+async function buscarOrcaCli(): Promise<string> {
+  const candidatos = [
+    proceso?.execPath ? `${proceso.execPath.replace(/[\\/][^\\/]+$/, '')}\\resources\\bin\\orca.exe` : '',
+    `${ENTORNO_USUARIO.LOCALAPPDATA}\\Programs\\orca\\resources\\bin\\orca.exe`,
+  ].filter(Boolean)
+  for (const c of candidatos) if (await existe(c)) return c
+  return 'orca'
+}
+
+/** La carpeta del plugin instalado, donde viaja scripts/sync-repos.ps1. */
+async function carpetaPlugin(): Promise<string | null> {
+  try {
+    const url = (import.meta as any).url as string | undefined
+    if (url?.startsWith('file:')) {
+      const archivo = decodeURIComponent(url.replace(/^file:\/\/\/?/, '')).replace(/\//g, '\\')
+      return archivo.replace(/\\src\\[^\\]+$/, '')
+    }
+  } catch {
+    // Sin import.meta: se busca la versión activa en la carpeta de plugins de Orca.
+  }
+  for (const clave of ['psinet.entorno-local', 'local.entorno-local']) {
+    const base = `${ENTORNO_USUARIO.APPDATA}\\orca\\plugins\\${clave}`
+    try {
+      const actual = (await readFile(`${base}\\current`, 'utf8')).trim()
+      if (actual) return `${base}\\${actual}`
+    } catch {
+      // Esa clave no está instalada.
+    }
+  }
+  return null
+}
+
+function ejecutar(file: string, args: string[], timeout: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { timeout, windowsHide: true, env: entorno() }, (error, stdout, stderr) => {
+      if (!error) return resolve(String(stdout ?? ''))
+      const salida = [stderr, stdout].map(s => String(s ?? '').trim()).filter(Boolean).join(' | ')
+      console.error(`${file} ${args.join(' ')} → ${error.message} ${salida}`)
+      reject(new Error(salida ? `${error.message.split('\n')[0]}: ${salida.slice(0, 300)}` : error.message))
+    })
+  })
+}
+
+async function correrScript(carpetas: string[]) {
+  if (!carpetaRaiz()) throw new Error(SIN_RAIZ)
+  const dir = await carpetaPlugin()
+  if (!dir) throw new Error('No encontré el script de sincronización dentro del plugin.')
+  // Lista vacía: el script recorrería toda la raíz, así que se le pasa algo que no existe.
+  const repos = carpetas.length ? carpetas.join(',') : '-'
+  await ejecutar('pwsh', [
+    '-NoProfile', '-File', `${dir}\\scripts\\sync-repos.ps1`, '-Raiz', carpetaRaiz(), '-Repos', repos, '-SinEstado',
+  ], REFRESH_TIMEOUT_MS)
+}
+
+let orcaCliRuta: Promise<string> | null = null
+
+// La API de plugins solo ve las terminales del workspace enfocado; la CLI las ve todas.
+async function orcaCli(args: string[]): Promise<any> {
+  orcaCliRuta ??= buscarOrcaCli()
+  const respuesta = JSON.parse(await ejecutar(await orcaCliRuta, [...args, '--json'], CLI_TIMEOUT_MS))
+  if (!respuesta.ok) throw new Error(respuesta.error?.message ?? `orca ${args.slice(0, 2).join(' ')} falló`)
+  return respuesta.result
+}
+
+const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+const STATUS_ID = 'servicios'
+const INTERVAL_MS = 30_000
+const TIMEOUT_MS = 5_000
+
+type Fetcher = (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; status: number }>
+
+export async function checkService(service: Pick<Service, 'name' | 'url'>, fetcher: Fetcher): Promise<ServiceResult> {
+  try {
+    const response = await fetcher(service.url, { signal: AbortSignal.timeout(TIMEOUT_MS) })
+    return { name: service.name, up: response.ok, detail: response.ok ? 'ok' : `HTTP ${response.status}` }
+  } catch {
+    return { name: service.name, up: false, detail: 'no responde' }
+  }
+}
+
+export function summarize(results: ServiceResult[]) {
+  const down = results.filter(r => !r.up)
+  const text = down.length === 0
+    ? `Servicios ${results.length}/${results.length}`
+    : `Servicios ${results.length - down.length}/${results.length} · ${down.map(r => r.name).join(', ')}`
+  const tooltip = results.map(r => `${r.up ? '●' : '○'} ${r.name}: ${r.detail}`).join('\n')
+  return { text, tone: down.length === 0 ? 'success' as const : 'danger' as const, tooltip }
+}
+
+let timer: ReturnType<typeof setInterval> | undefined
+
+export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch): void {
+  let previouslyUp = new Set<string>()
+  let first = true
+  let ultimos: ServiceResult[] = []
+  /** Por nombre de servicio; también evita el aviso de caída mientras se reinicia a propósito. */
+  const corriendo = new Map<string, Trabajo>()
+  let lote: Lote | null = null
+  let actualizandoRepos = false
+  let versionRepos = 0
+  let avisoServicios: Aviso | null = null
+  let avisoRepos: Aviso | null = null
+  /** Todas las carpetas git de la raíz y las que se eligieron mostrar. */
+  let detectados: RepoDetectado[] = []
+  let mostrados: RepoDetectado[] = []
+  let servicios: Service[] = []
+  const carpetasMostradas = () => mostrados.map(r => r.carpeta)
+  const servicioPorNombre = (name: string) => servicios.find(s => s.name === name)
+
+  const refresh = async () => {
+    if (servicios.length === 0) {
+      await orca.host.call('statusBar.update', {
+        id: STATUS_ID, text: 'Servicios –', tone: 'neutral', tooltip: 'Sin servicios elegidos en el panel Repos',
+      })
+      ultimos = []
+      return 'Sin servicios'
+    }
+    const results = await Promise.all(servicios.map(s => checkService(s, fetcher)))
+    ultimos = results
+    const { text, tone, tooltip } = summarize(results)
+    await orca.host.call('statusBar.update', { id: STATUS_ID, text, tone, tooltip })
+
+    // Solo avisa de los que se caen mientras Orca está abierto, no de los que ya estaban abajo
+    // ni de los que se están relanzando a propósito.
+    const fallen = results.filter(r => !r.up && previouslyUp.has(r.name) && !corriendo.has(r.name))
+    if (!first && fallen.length > 0) {
+      await orca.host.call('notifications.show', {
+        title: 'Servicio caído',
+        body: fallen.map(r => `${r.name}: ${r.detail}`).join(', '),
+      }).catch(() => undefined)
+    }
+    previouslyUp = new Set(results.filter(r => r.up).map(r => r.name))
+    first = false
+    return text
+  }
+
+  const estado = (): EstadoServicios => ({
+    resultados: ultimos,
+    totalServicios: servicios.length,
+    carpetaRaiz: carpetaRaiz(),
+    problemaRaiz,
+    trabajos: [...corriendo.values()],
+    lote: lote ? { ...lote } : null,
+    actualizandoRepos,
+    versionRepos,
+    avisoServicios,
+    avisoRepos,
+  })
+
+  const archivosDe = (raiz: string) => ({
+    leer: (repo: string, ruta: string) => readFile(`${raiz}\\${repo}\\${ruta}`, 'utf8').catch(() => null),
+    existe: (repo: string, ruta: string) => existe(`${raiz}\\${repo}\\${ruta}`),
+  })
+
+  const descubrir = async (raiz: string) => {
+    const carpetas = await readdir(raiz).catch(() => [] as string[])
+    const repos = await Promise.all(carpetas.map(c => detectar(c, archivosDe(raiz))))
+    return repos.filter((r): r is RepoDetectado => r !== null).sort((a, b) => a.nombre.localeCompare(b.nombre))
+  }
+
+  let problemaRaiz: string | null = null
+  /** Lee los ajustes, recorre la raíz y arma la lista de servicios; corre al activar y al cambiar Settings. */
+  const cargarRaiz = async () => {
+    const ajustes = await orca.settings.get().catch(() => ({} as Record<string, unknown>))
+    const valor = normalizarRaiz(ajustes.carpetaRaiz)
+    problemaRaiz = null
+    detectados = valor ? await descubrir(valor) : []
+    if (valor && detectados.length === 0) {
+      problemaRaiz = `No encontré repos git en "${valor}". Revisa la carpeta raíz en Settings.`
+      fijarRaiz('')
+    } else {
+      fijarRaiz(valor)
+    }
+    mostrados = visibles(detectados, leerElegidos(ajustes.reposElegidos))
+    servicios = mostrados.map(servicioDe).filter((s): s is Service => s !== null)
+    versionRepos++
+    await refresh().catch(() => undefined)
+  }
+  orca.settings.onDidChange(() => void cargarRaiz())
+
+  const configuracion = (): Configuracion => ({
+    carpetaRaiz: carpetaRaiz(),
+    detectados: detectados.map(r => ({ ...r, elegido: mostrados.some(m => m.carpeta === r.carpeta) })),
+  })
+  // El panel puede pedir datos antes de que termine la primera lectura del ajuste.
+  const raizLista = cargarRaiz()
+
+  const esperarPrompt = async (handle: string) => {
+    const limite = Date.now() + PROMPT_TIMEOUT_MS
+    while (Date.now() < limite) {
+      await esperar(1_000)
+      const leido = await orcaCli(['terminal', 'read', '--terminal', handle, '--limit', '5'])
+      if (enPrompt(leido.terminal?.tail ?? [])) return
+    }
+    throw new Error('el servicio no se detuvo a tiempo; revisa su terminal')
+  }
+
+  /** Espera /health; si el comando terminó antes (falló un paso), deja de esperar y trae el error. */
+  const esperarArriba = async (service: Service, handle: string | null, timeoutMs: number) => {
+    const limite = Date.now() + timeoutMs
+    while (Date.now() < limite) {
+      await esperar(3_000)
+      if ((await checkService(service, fetcher)).up) return { up: true, error: null }
+      if (handle) {
+        const tail: string[] = (await orcaCli(['terminal', 'read', '--terminal', handle, '--limit', '40'])).terminal?.tail ?? []
+        if (enPrompt(tail)) return { up: false, error: ultimoError(tail) ?? 'el comando terminó sin levantar el servicio' }
+      }
+    }
+    return { up: false, error: `no respondió en ${Math.round(timeoutMs / 60_000)} min; revisa su terminal` }
+  }
+
+  /** Corta lo que corre en la terminal del servicio y lanza `comando` ahí, a la vista. */
+  const correrEnTerminal = async (service: Service, comando: string, timeoutMs: number) => {
+    const titulo = tituloTerminal(service)
+    const { terminals } = await orcaCli(['terminal', 'list']) as { terminals: TerminalListada[] }
+    let handle = terminalDelRepo(terminals, service)
+
+    if (!handle) {
+      const creada = await orcaCli(['terminal', 'create', '--worktree', `path:${carpeta(service)}`, '--title', titulo, '--command', comando])
+      handle = creada.terminal?.handle ?? null
+    } else {
+      // Ctrl+C sin Enter se escribe tal cual en la terminal.
+      await orcaCli(['terminal', 'send', '--terminal', handle, '--text', '\u0003'])
+      await esperarPrompt(handle)
+      await orcaCli(['terminal', 'rename', '--terminal', handle, '--title', titulo])
+      await orcaCli(['terminal', 'send', '--terminal', handle, '--text', comando, '--enter'])
+      // Sin esto el prompt de antes del Enter se leería como "ya terminó".
+      await esperar(2_000)
+    }
+    return esperarArriba(service, handle, timeoutMs)
+  }
+
+  /** Marca el servicio como ocupado (sin aviso de caída) mientras corre `tarea`. */
+  const conServicio = async <T>(trabajo: Trabajo, tarea: () => Promise<T>) => {
+    corriendo.set(trabajo.servicio, trabajo)
+    try {
+      return await tarea()
+    } finally {
+      corriendo.delete(trabajo.servicio)
+      await refresh().catch(() => undefined)
+    }
+  }
+
+  const mensaje = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+  const git = (dir: string, args: string[]) => ejecutar('git', ['-C', dir, ...args], CLI_TIMEOUT_MS).then(s => s.trim())
+
+  const actualizarRepos = async () => {
+    actualizandoRepos = true
+    try {
+      await correrScript(carpetasMostradas())
+    } finally {
+      actualizandoRepos = false
+      versionRepos++
+    }
+  }
+
+  const reposOcupados = () => lote !== null || actualizandoRepos
+
+  /** Un repo sin servicio no tiene terminal: el pull se hace aquí mismo. */
+  const traerUno = async (repo: RepoDetectado, plan: PlanTraerDev): Promise<{ ok: boolean; texto: string }> => {
+    const nombre = repo.nombre
+    if (corriendo.has(nombre)) return { ok: false, texto: `${nombre} estaba ocupado; no se trajo nada` }
+
+    // El reporte puede tener horas: se revisa el repo de nuevo antes de tocarlo.
+    const dir = `${carpetaRaiz()}\\${repo.carpeta}`
+    try {
+      const rama = await git(dir, ['branch', '--show-current'])
+      if (rama !== 'dev') return { ok: false, texto: `${nombre} ahora está en ${rama}; no se trajo nada` }
+      if (await git(dir, ['status', '--porcelain'])) return { ok: false, texto: `${nombre} tiene cambios sin commit; no se trajo nada` }
+    } catch (error) {
+      return { ok: false, texto: `${nombre}: no se pudo revisar git: ${mensaje(error)}` }
+    }
+
+    const service = servicios.find(s => s.repo === repo.carpeta)
+    if (!service) {
+      try {
+        await ejecutar('git', ['-C', dir, 'pull', '--ff-only', 'origin', 'dev'], TRAER_DEV_TIMEOUT_MS)
+        return { ok: true, texto: `${nombre} al día con dev.` }
+      } catch (error) {
+        return { ok: false, texto: `${nombre}: ${mensaje(error)}` }
+      }
+    }
+
+    const r = await conServicio({ servicio: service.name, tipo: 'traerDev' }, async () => {
+      try {
+        return await correrEnTerminal(service, comandoTraerDev(service, plan), TRAER_DEV_TIMEOUT_MS)
+      } catch (error) {
+        return { up: false, error: mensaje(error) }
+      }
+    })
+    const avisoConfig = plan.configuracion ? ' Cambió algún appsettings: revisa si necesitas ajustar el tuyo.' : ''
+    return r.up
+      ? { ok: true, texto: `${service.name} al día con dev y arriba.${avisoConfig}` }
+      : { ok: false, texto: `${service.name}: ${r.error}` }
+  }
+
+  orca.commands.register('entorno.verificar', () => refresh())
+
+  orca.panels.handle('servicios.get', async () => {
+    await raizLista
+    return estado()
+  })
+
+  orca.panels.handle('servicio.relanzar', async ({ name }) => {
+    await raizLista
+    if (!carpetaRaiz()) return { iniciado: false, detalle: SIN_RAIZ }
+    const service = servicioPorNombre(name)
+    if (!service) return { iniciado: false, detalle: `Servicio desconocido: ${name}` }
+    if (corriendo.has(name)) return { iniciado: false, detalle: `${name} ya está ocupado` }
+
+    avisoServicios = null
+    void conServicio({ servicio: name, tipo: 'relanzar' }, async () => {
+      try {
+        const r = await correrEnTerminal(service, comandoArranque(service), ARRANQUE_TIMEOUT_MS)
+        avisoServicios = r.up
+          ? { tone: 'success', lineas: [`${name} quedó arriba.`] }
+          : { tone: 'danger', lineas: [`${name}: ${r.error ?? 'no levantó'}`] }
+      } catch (error) {
+        avisoServicios = { tone: 'danger', lineas: [`${name}: ${mensaje(error)}`] }
+      }
+    })
+    return { iniciado: true }
+  })
+
+  /** Uno a la vez: varios builds de .NET juntos dejan el equipo pegado. Si uno falla, sigue con el resto. */
+  orca.panels.handle('repos.traer', async ({ carpetas }) => {
+    await raizLista
+    if (!carpetaRaiz()) return { iniciado: false, detalle: SIN_RAIZ }
+    if (reposOcupados()) return { iniciado: false, detalle: 'Ya hay otro trabajo con los repos en curso' }
+
+    const filas = (await leerSnapshot(carpetasMostradas()))?.filas ?? []
+    const cola = carpetas.flatMap(c => {
+      const repo = mostrados.find(r => r.carpeta === c)
+      const plan = filas.find(f => f.carpeta === c)?.traerDev
+      return repo && plan ? [{ repo, plan }] : []
+    })
+    if (cola.length === 0) return { iniciado: false, detalle: 'Ninguno de esos repos está en dev limpio y atrasado' }
+
+    avisoRepos = null
+    lote = { total: cola.length, hechos: 0, actual: cola[0].repo.carpeta }
+    void (async () => {
+      const resultados: { ok: boolean; texto: string }[] = []
+      try {
+        for (const { repo, plan } of cola) {
+          lote = { ...lote!, actual: repo.carpeta }
+          resultados.push(await traerUno(repo, plan))
+          lote = { ...lote!, hechos: lote!.hechos + 1 }
+        }
+        await actualizarRepos().catch(() => undefined)
+      } finally {
+        lote = null
+        const lineas = resultados.length > 1 ? resultados.map(r => `${r.ok ? '✓' : '✗'} ${r.texto}`) : resultados.map(r => r.texto)
+        avisoRepos = { tone: resultados.every(r => r.ok) ? 'success' : 'danger', lineas }
+      }
+    })()
+    return { iniciado: true }
+  })
+
+  orca.panels.handle('repos.get', async () => {
+    await raizLista
+    return leerSnapshot(carpetasMostradas())
+  })
+
+  orca.panels.handle('config.get', async () => {
+    await raizLista
+    await cargarRaiz()
+    return configuracion()
+  })
+  orca.panels.handle('config.elegir', async ({ carpetas: elegidas }) => {
+    await raizLista
+    await orca.settings.set('reposElegidos', guardarElegidos(elegidas))
+    await cargarRaiz()
+    // El estado anterior no tiene los repos recién agregados; se regenera solo si no hay otro trabajo.
+    if (!reposOcupados() && carpetaRaiz()) void actualizarRepos().catch(() => undefined)
+    return configuracion()
+  })
+  orca.panels.handle('repos.refresh', async () => {
+    await raizLista
+    if (!carpetaRaiz()) return { iniciado: false, detalle: SIN_RAIZ }
+    if (reposOcupados()) return { iniciado: false, detalle: 'Ya hay otro trabajo con los repos en curso' }
+    avisoRepos = null
+    void actualizarRepos().catch(error => {
+      avisoRepos = { tone: 'danger', lineas: [`Falló la actualización: ${mensaje(error)}`] }
+    })
+    return { iniciado: true }
+  })
+  // El reporte vive en <raíz>/Sync; se abre en el workspace de carpeta que apunte a la raíz.
+  const abrirReporte = async () => {
+    const normal = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const ws = workspaces.find(w => w.kind === 'folder' && normal(w.path) === normal(carpetaRaiz()))
+    if (!ws) throw new Error('Agrega la carpeta raíz como workspace de carpeta en Orca para abrir el reporte.')
+    await orca.host.call('editor.open', { workspaceId: ws.id, path: REPORTE_RELATIVO })
+    return { opened: true }
+  }
+  orca.panels.handle('reporte.abrir', abrirReporte)
+  orca.commands.register('entorno.reporte', async () => {
+    await abrirReporte()
+    return 'Reporte de sincronización abierto'
+  })
+  void refresh()
+  timer = setInterval(() => void refresh(), INTERVAL_MS)
+}
+
+export function deactivate(): void {
+  if (timer) clearInterval(timer)
+  timer = undefined
+}

@@ -1,0 +1,79 @@
+{
+  "manifestVersion": 2,
+  "id": "entorno-local",
+  "name": "Entorno Local",
+  "version": "0.10.0",
+  "description": "Detecta los repos y servicios de tu carpeta de desarrollo: salud en la barra de estado, reiniciar y traer dev desde un panel.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "repos",
+        "title": "Repos",
+        "icon": "branch",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "entorno.verificar",
+        "title": "Entorno local: verificar servicios ahora"
+      },
+      {
+        "id": "entorno.reporte",
+        "title": "Entorno local: abrir reporte de sincronización"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "servicios",
+        "text": "Servicios …",
+        "icon": "activity",
+        "tooltip": "Verificando los servicios locales",
+        "command": "entorno.verificar"
+      }
+    ],
+    "settings": [
+      {
+        "key": "carpetaRaiz",
+        "title": "Carpeta raíz de los repos",
+        "description": "Carpeta que contiene un subdirectorio por repo (Module-CRM, Angular-Frontend…). El plugin detecta ahí los repos git y guarda el estado en su subcarpeta Sync. Ejemplo: C:\\Users\\tu-usuario\\Dev",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "reposElegidos",
+        "title": "Repos elegidos",
+        "description": "Se elige desde el panel Repos con «Elegir repos». Carpetas separadas por coma; vacío muestra los que se pueden levantar.",
+        "type": "string",
+        "default": ""
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "terminal:read"
+    },
+    {
+      "kind": "terminal:send"
+    }
+  ]
+}

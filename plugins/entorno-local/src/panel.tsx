@@ -1,0 +1,461 @@
+import {
+  Badge, Button, Callout, Checkbox, Collapsible, EmptyState, IconButton, Progress, Row, Separator, Stack, Text, Spinner,
+  atom, plugin, read, set, update,
+} from 'orca'
+import type {
+  Aviso, Configuracion, EstadoServicios, PlanTraerDev, RepoDetectado, RepoRow, RepoSnapshot,
+} from './protocol'
+import './protocol'
+
+const snapshot = atom<RepoSnapshot | null>(null)
+const cargando = atom(true)
+const error = atom<string | null>(null)
+/** Todo lo que el worker está haciendo sale de aquí; el panel no lleva estado propio de los trabajos. */
+const estado = atom<EstadoServicios>({
+  resultados: [],
+  totalServicios: -1,
+  carpetaRaiz: '',
+  problemaRaiz: null,
+  trabajos: [],
+  lote: null,
+  actualizandoRepos: false,
+  versionRepos: 0,
+  avisoServicios: null,
+  avisoRepos: null,
+})
+/** Lo que el worker rechazó al presionar un botón (ocupado, sin carpeta raíz…). */
+const rechazo = atom<string | null>(null)
+
+/** Vista "Elegir repos": lo detectado en la raíz y lo marcado mientras no se guarda. */
+const config = atom<Configuracion | null>(null)
+const borrador = atom<string[]>([])
+const guardandoConfig = atom(false)
+
+/** null hasta la primera respuesta del worker, para no avisar "sin configurar" antes de saberlo. */
+let raizVista: string | null = null
+let versionVista = -1
+
+// Primero los que otros consumen (usuarios y notificaciones), al final el gateway y el front.
+const ORDEN_TRAER = ['Users', 'Notifications', 'CRM', 'Inventory', 'Projects', 'RRHH', 'Gateway', 'Front']
+
+const INTERVALO_QUIETO_MS = 10_000
+const INTERVALO_OCUPADO_MS = 2_000
+
+export function haceCuanto(at: number, ahora = Date.now()): string {
+  const min = Math.max(0, Math.round((ahora - at) / 60_000))
+  if (min < 1) return 'recién'
+  if (min < 60) return `hace ${min} min`
+  const horas = Math.round(min / 60)
+  if (horas < 24) return `hace ${horas} h`
+  const dias = Math.round(horas / 24)
+  return `hace ${dias} día${dias === 1 ? '' : 's'}`
+}
+
+const capitalizar = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1)
+
+type Valor = { texto: string; alerta: boolean; detalle: string }
+
+export function valores(f: RepoRow): Valor[] {
+  return [
+    { texto: `Mod ${f.sinCommit > 0 ? f.sinCommit : '–'}`, alerta: false, detalle: f.detalle.sinCommit },
+    { texto: `Atr ${f.atraso > 0 ? `⚠ ${f.atraso}` : '–'}`, alerta: f.atraso > 0, detalle: f.detalle.atraso },
+    {
+      texto: `BD ${f.pendientesBd === null ? '–' : f.pendientesBd > 0 ? `⚠ ${f.pendientesBd}` : '✓'}`,
+      alerta: (f.pendientesBd ?? 0) > 0,
+      detalle: f.detalle.bd,
+    },
+  ]
+}
+
+export function pasosTraerDev(plan: PlanTraerDev): string {
+  const pasos = ['git pull --ff-only origin dev']
+  if (plan.restore) pasos.push('dotnet restore')
+  if (plan.npm) pasos.push('npm install')
+  if (plan.migraciones) pasos.push('dotnet ef database update')
+  pasos.push('volver a levantar el servicio')
+  return ['Traer dev en la terminal del servicio:', ...pasos.map((p, i) => `${i + 1}. ${p}`)].join('\n')
+}
+
+export function paraTraer(filas: RepoRow[]): RepoRow[] {
+  // Los que no están en la lista van después de los módulos y antes del gateway y el front.
+  const posicion = (f: RepoRow) => {
+    const i = ORDEN_TRAER.indexOf(f.repo)
+    return i >= 0 ? i : ORDEN_TRAER.indexOf('Gateway') - 0.5
+  }
+  return filas.filter(f => f.traerDev).sort((a, b) => posicion(a) - posicion(b))
+}
+
+const ocupado = (e: EstadoServicios) => e.trabajos.length > 0 || e.lote !== null || e.actualizandoRepos
+
+// Se recuerda entre aperturas del panel.
+const serviciosAbierto = atom('serviciosAbierto', true, { persist: 'plugin' })
+const reposAbierto = atom('reposAbierto', true, { persist: 'plugin' })
+
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
+
+/** La línea que se ve con Servicios plegado. */
+export function resumenServicios(e: EstadoServicios): string {
+  if (e.totalServicios === 0) return 'ninguno elegido'
+  if (e.resultados.length === 0) return 'Verificando…'
+  const enCurso = e.trabajos.map(t => `${t.tipo === 'traerDev' ? 'Trayendo dev a' : 'Relanzando'} ${t.servicio}…`)
+  if (enCurso.length > 0) return enCurso.join(' · ')
+  const caidos = e.resultados.filter(r => !r.up).map(r => r.name)
+  const arriba = e.resultados.length - caidos.length
+  return caidos.length === 0
+    ? `${arriba}/${e.resultados.length} arriba`
+    : `${arriba}/${e.resultados.length} · ${caidos.join(', ')} ${caidos.length === 1 ? 'caído' : 'caídos'}`
+}
+
+/** La línea que se ve con Repos plegado. */
+export function resumenRepos(data: RepoSnapshot | null, e: EstadoServicios): string {
+  if (!e.carpetaRaiz) return 'Falta la carpeta raíz'
+  const nombre = (carpeta: string) => data?.filas.find(f => f.carpeta === carpeta)?.repo ?? carpeta
+  if (e.lote) {
+    return e.lote.total > 1
+      ? `Trayendo dev ${e.lote.hechos + 1}/${e.lote.total}: ${nombre(e.lote.actual)}…`
+      : `Trayendo dev a ${nombre(e.lote.actual)}…`
+  }
+  if (e.actualizandoRepos) return 'Actualizando…'
+  if (!data) return 'Sin datos'
+  const atrasados = data.filas.filter(f => f.atraso > 0).length
+  const conBd = data.filas.filter(f => (f.pendientesBd ?? 0) > 0).length
+  const conCambios = data.filas.filter(f => f.sinCommit > 0).length
+  const partes = [
+    atrasados ? plural(atrasados, 'atrasado', 'atrasados') : '',
+    conBd ? `${conBd} con BD pendiente` : '',
+    conCambios ? `${conCambios} con cambios` : '',
+  ].filter(Boolean)
+  return partes.length ? partes.join(' · ') : 'Al día'
+}
+
+async function leerEstado() {
+  try {
+    const e = await plugin.request('servicios.get', {})
+    set(estado, e)
+    // Cambió la carpeta raíz en Settings o el worker regeneró el estado: se vuelven a pedir los repos.
+    if (e.carpetaRaiz !== raizVista || e.versionRepos !== versionVista) {
+      raizVista = e.carpetaRaiz
+      versionVista = e.versionRepos
+      set(snapshot, e.carpetaRaiz ? await plugin.request('repos.get', {}) : null)
+    }
+    return e
+  } catch {
+    return null
+  }
+}
+
+export function setup() {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let activo = true
+  // Más seguido mientras hay algo corriendo, para que el avance se vea al tiro.
+  const ciclo = async () => {
+    const e = await leerEstado()
+    set(cargando, false)
+    if (activo) timer = setTimeout(ciclo, e && ocupado(e) ? INTERVALO_OCUPADO_MS : INTERVALO_QUIETO_MS)
+  }
+  void ciclo()
+  return () => {
+    activo = false
+    if (timer) clearTimeout(timer)
+  }
+}
+
+async function iniciar(pedido: () => Promise<{ iniciado: boolean; detalle?: string }>) {
+  set(rechazo, null)
+  try {
+    const r = await pedido()
+    if (!r.iniciado) set(rechazo, r.detalle ?? 'No se pudo iniciar.')
+  } catch {
+    set(rechazo, 'El plugin no respondió; vuelve a intentar.')
+  }
+  await leerEstado()
+}
+
+const relanzar = (name: string) => iniciar(() => plugin.request('servicio.relanzar', { name }))
+const traer = (filas: RepoRow[]) => iniciar(() => plugin.request('repos.traer', { carpetas: filas.map(f => f.carpeta) }))
+const actualizar = () => iniciar(() => plugin.request('repos.refresh', {}))
+
+async function abrirReporte() {
+  set(error, null)
+  try {
+    await plugin.request('reporte.abrir', {})
+  } catch (e) {
+    set(error, e instanceof Error && e.message ? e.message : 'No se pudo abrir el reporte.')
+  }
+}
+
+async function abrirConfig() {
+  set(rechazo, null)
+  try {
+    const c = await plugin.request('config.get', {})
+    set(borrador, c.detectados.filter(r => r.elegido).map(r => r.carpeta))
+    set(config, c)
+  } catch {
+    set(rechazo, 'No se pudo leer la carpeta raíz.')
+  }
+}
+
+function marcar(carpeta: string, marcado: boolean) {
+  update(borrador, b => (marcado ? [...b.filter(c => c !== carpeta), carpeta] : b.filter(c => c !== carpeta)))
+}
+
+async function guardarConfig(carpetas: string[]) {
+  set(guardandoConfig, true)
+  try {
+    await plugin.request('config.elegir', { carpetas })
+    set(config, null)
+  } catch {
+    set(rechazo, 'No se pudo guardar la selección.')
+  } finally {
+    set(guardandoConfig, false)
+    await leerEstado()
+  }
+}
+
+export function describirRepo(r: RepoDetectado): string {
+  if (r.tipo === 'dotnet') return `Servicio .NET en :${r.puerto}`
+  if (r.tipo === 'angular') return `Angular en :${r.puerto}`
+  return 'Solo repo: estado de git, sin servicio'
+}
+
+function ElegirRepos({ c }: { c: Configuracion }) {
+  const marcados = read(borrador)
+  const guardando = read(guardandoConfig)
+  return (
+    <Callout tone="neutral" title="Elegir repos">
+      <Stack gap="sm">
+        <Text size="xs" muted>
+          Repos git encontrados en {c.carpetaRaiz}. Los marcados se ven en Repos; si además se pueden levantar, también en Servicios.
+        </Text>
+        {c.detectados.map(r => (
+          <Checkbox
+            label={r.nombre === r.carpeta ? r.nombre : `${r.nombre} (${r.carpeta})`}
+            description={describirRepo(r)}
+            checked={marcados.includes(r.carpeta)}
+            disabled={guardando}
+            onChange={m => marcar(r.carpeta, m)}
+          />
+        ))}
+        <Row gap="xs" justify="end">
+          <Button size="sm" variant="ghost" disabled={guardando} onPress={() => set(config, null)}>Cancelar</Button>
+          <Button size="sm" variant="solid" disabled={guardando} onPress={() => guardarConfig(marcados)}>
+            {guardando ? 'Guardando…' : 'Guardar'}
+          </Button>
+        </Row>
+      </Stack>
+    </Callout>
+  )
+}
+
+function AvisoCallout({ aviso }: { aviso: Aviso | null }) {
+  if (!aviso) return null
+  return (
+    <Callout tone={aviso.tone}>
+      <Stack gap="xs">
+        {aviso.lineas.map(l => <Text size="sm">{l}</Text>)}
+      </Stack>
+    </Callout>
+  )
+}
+
+// Las celdas de Table no tienen hover; los botones sí, y al presionarlos abren el reporte.
+function FilaRepo({ fila }: { fila: RepoRow }) {
+  const e = read(estado)
+  const trayendoEste = e.lote?.actual === fila.carpeta
+  // Los repos se llaman igual que su servicio en el panel.
+  const reiniciando = e.trabajos.some(t => t.servicio === fila.repo && t.tipo === 'relanzar')
+  const bloqueado = e.lote !== null || e.actualizandoRepos || reiniciando
+  return (
+    <Row justify="between" align="center" gap="sm">
+      <Stack gap="none">
+        <Text size="sm" weight="medium">{fila.repo}</Text>
+        <Text size="xs" muted truncate>{fila.rama}</Text>
+      </Stack>
+      <Row gap="xs" align="center">
+        {trayendoEste ? (
+          <Badge tone="warning">Trayendo…</Badge>
+        ) : fila.traerDev ? (
+          <IconButton
+            icon="download"
+            label={`Traer dev a ${fila.repo}`}
+            tooltip={
+              e.lote ? 'Espera a que termine el que está en curso'
+                : e.actualizandoRepos ? 'Espera a que termine la actualización'
+                  : reiniciando ? `${fila.repo} se está reiniciando`
+                    : pasosTraerDev(fila.traerDev)
+            }
+            size="sm"
+            variant="ghost"
+            tone="warning"
+            disabled={bloqueado}
+            onPress={() => traer([fila])}
+          />
+        ) : null}
+        {valores(fila).map(v => (
+          <Button
+            size="xs"
+            variant="ghost"
+            tone={v.alerta ? 'warning' : 'neutral'}
+            tooltip={v.detalle}
+            onPress={abrirReporte}
+          >
+            {v.texto}
+          </Button>
+        ))}
+      </Row>
+    </Row>
+  )
+}
+
+function Servicios() {
+  const e = read(estado)
+
+  if (e.totalServicios === 0) {
+    return <Text size="sm" muted>Ningún servicio elegido. Usa "Elegir repos" para agregarlos.</Text>
+  }
+  if (e.resultados.length === 0) return <Spinner label="Verificando servicios" />
+
+  return (
+    <Stack gap="sm">
+      {e.resultados.map(r => {
+        const trabajo = e.trabajos.find(t => t.servicio === r.name)
+        return (
+          <Row justify="between" align="center">
+            <Row gap="sm" align="center">
+              <Badge tone={trabajo ? 'warning' : r.up ? 'success' : 'danger'}>
+                {trabajo?.tipo === 'traerDev' ? 'Trayendo dev' : trabajo ? 'Relanzando' : r.up ? 'Arriba' : 'Caído'}
+              </Badge>
+              <Text size="sm">{r.name}</Text>
+            </Row>
+            <IconButton
+              icon="refresh"
+              label={`Relanzar ${r.name}`}
+              tooltip={trabajo?.tipo === 'traerDev'
+                ? `${r.name} está trayendo dev; espera a que termine`
+                : trabajo ? `${r.name} se está relanzando`
+                  : `${r.up ? 'Reiniciar' : 'Levantar'} ${r.name} en su terminal\n/health: ${r.detail}`}
+              size="sm"
+              variant="ghost"
+              tone={r.up ? 'neutral' : 'danger'}
+              disabled={trabajo !== undefined}
+              onPress={() => relanzar(r.name)}
+            />
+          </Row>
+        )
+      })}
+      <AvisoCallout aviso={e.avisoServicios} />
+    </Stack>
+  )
+}
+
+export default function Panel() {
+  const data = read(snapshot)
+  const mensaje = read(error) ?? read(rechazo)
+  const e = read(estado)
+
+  if (read(cargando)) return <Spinner label="Cargando repos" />
+
+  const lote = e.lote
+  const filaEnCurso = lote ? data?.filas.find(f => f.carpeta === lote.actual) : undefined
+  const pendientesTraer = data ? paraTraer(data.filas) : []
+  const bloqueado = e.lote !== null || e.actualizandoRepos
+  const sinRaiz = !e.carpetaRaiz
+
+  return (
+    <Stack gap="md">
+      {sinRaiz ? (
+        <Callout tone="warning" title={e.problemaRaiz ? 'Carpeta raíz no válida' : 'Falta la carpeta raíz'}>
+          <Text size="sm">
+            {e.problemaRaiz ?? 'En Settings → Plugins → Entorno Local, indica la carpeta que contiene todos los repos (por ejemplo C:\\Users\\tu-usuario\\Dev).'}
+            {' '}Con eso se detectan los repos y servicios.
+          </Text>
+        </Callout>
+      ) : read(config) ? (
+        <ElegirRepos c={read(config)!} />
+      ) : (
+        <Row justify="end">
+          <Button icon="settings" size="xs" variant="ghost" disabled={bloqueado} onPress={abrirConfig}>
+            Elegir repos
+          </Button>
+        </Row>
+      )}
+      <Collapsible
+        title={read(serviciosAbierto) ? 'Servicios' : `Servicios · ${resumenServicios(e)}`}
+        open={read(serviciosAbierto)}
+        onChange={abierto => set(serviciosAbierto, abierto)}
+      >
+        <Servicios />
+      </Collapsible>
+      <Separator />
+      <Collapsible
+        title={read(reposAbierto) ? 'Repos' : `Repos · ${resumenRepos(data, e)}`}
+        open={read(reposAbierto)}
+        onChange={abierto => set(reposAbierto, abierto)}
+      >
+      <Stack gap="md">
+      <Row justify="between" align="center">
+        <Text muted size="sm">
+          {data ? capitalizar(haceCuanto(data.actualizadoEn)) : 'Sin datos'}
+        </Text>
+        <Row gap="xs" align="center">
+          {pendientesTraer.length > 1 || (lote && lote.total > 1) ? (
+            <Button
+              icon="download"
+              size="xs"
+              variant="outline"
+              tone="warning"
+              tooltip={`Trae dev uno a uno en este orden:\n${pendientesTraer.map((f, i) => `${i + 1}. ${f.repo}`).join('\n')}`}
+              disabled={bloqueado || sinRaiz}
+              onPress={() => traer(pendientesTraer)}
+            >
+              {lote && lote.total > 1 ? `${lote.hechos + 1}/${lote.total}…` : `Traer todo (${pendientesTraer.length})`}
+            </Button>
+          ) : null}
+          <Button icon="refresh" size="xs" variant="outline" disabled={bloqueado || sinRaiz} onPress={actualizar}>
+            {e.actualizandoRepos ? 'Actualizando…' : 'Actualizar'}
+          </Button>
+        </Row>
+      </Row>
+
+      {mensaje ? <Callout tone="danger">{mensaje}</Callout> : null}
+
+      {lote ? (
+        <Callout
+          tone="accent"
+          title={lote.total > 1
+            ? `Trayendo dev (${lote.hechos + 1} de ${lote.total}): ${filaEnCurso?.repo ?? lote.actual}…`
+            : `Trayendo dev a ${filaEnCurso?.repo ?? lote.actual}…`}
+        >
+          <Stack gap="sm">
+            <Progress label="Trayendo dev" labelHidden />
+            {filaEnCurso?.traerDev ? <Text size="sm">{pasosTraerDev(filaEnCurso.traerDev)}</Text> : null}
+            <Text size="xs" muted>
+              Sigue el avance en su terminal. Puede tardar unos minutos si hay migraciones; puedes cerrar el panel.
+            </Text>
+          </Stack>
+        </Callout>
+      ) : e.actualizandoRepos ? (
+        <Callout tone="accent" title="Actualizando el estado de los repos…">
+          <Progress label="Actualizando" labelHidden />
+        </Callout>
+      ) : null}
+
+      {data ? (
+        <Stack gap="sm">
+          {data.filas.map(f => <FilaRepo fila={f} />)}
+          <AvisoCallout aviso={e.avisoRepos} />
+        </Stack>
+      ) : sinRaiz ? null : (
+        <EmptyState
+          title="Todavía no hay datos"
+          description="Presiona Actualizar para revisar los repos (tarda cerca de un minuto)."
+          icon="branch"
+        />
+      )}
+
+      <Button icon="file-text" variant="ghost" onPress={abrirReporte}>Abrir reporte completo</Button>
+      </Stack>
+      </Collapsible>
+    </Stack>
+  )
+}

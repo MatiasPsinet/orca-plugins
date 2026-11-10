@@ -1,0 +1,11 @@
+node_modules/
+
+# Orca las regenera: tipos (orca plugin types), capturas (plugin shot / dev watch --shot)
+.orca/
+
+# Locales de cada dev
+.vscode/
+.idea/
+*.log
+.DS_Store
+Thumbs.db

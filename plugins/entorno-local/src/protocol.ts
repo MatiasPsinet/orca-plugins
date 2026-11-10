@@ -1,0 +1,89 @@
+/** Qué hay que correr después del pull, según lo que llegó a origin/dev. */
+export type PlanTraerDev = {
+  restore: boolean
+  npm: boolean
+  /** Comando de dotnet ef para aplicar migraciones, o null si no hace falta. */
+  migraciones: string | null
+  /** Llegaron cambios de appsettings: no se corre nada, pero se avisa. */
+  configuracion: boolean
+}
+
+export type RepoRow = {
+  repo: string
+  /** Nombre de la carpeta del repo, que es la que conocen los servicios. */
+  carpeta: string
+  rama: string
+  sinCommit: number
+  atraso: number
+  pendientesBd: number | null
+  /** Texto para el hover de cada valor. */
+  detalle: { sinCommit: string; atraso: string; bd: string }
+  /** Solo en dev, sin cambios y atrasado; null si no se puede traer dev automáticamente. */
+  traerDev: PlanTraerDev | null
+}
+
+export type RepoSnapshot = {
+  actualizadoEn: number
+  filas: RepoRow[]
+  avisos: string[]
+}
+
+export type ServiceResult = { name: string; up: boolean; detail: string }
+
+/** Una carpeta git de la raíz y, si se puede levantar, cómo. */
+export type RepoDetectado = {
+  carpeta: string
+  nombre: string
+  tipo: 'dotnet' | 'angular' | null
+  puerto: number | null
+}
+
+export type Configuracion = {
+  carpetaRaiz: string
+  detectados: (RepoDetectado & { elegido: boolean })[]
+}
+
+/** Un servicio que el worker está reiniciando o al que le está trayendo dev. */
+export type Trabajo = { servicio: string; tipo: 'relanzar' | 'traerDev' }
+
+/** Traer dev de uno o varios repos, en secuencia. */
+export type Lote = { total: number; hechos: number; actual: string }
+
+export type Aviso = { tone: 'success' | 'danger'; lineas: string[] }
+
+export type EstadoServicios = {
+  resultados: ServiceResult[]
+  /** Servicios elegidos; distingue "aún verificando" (resultados vacíos) de "no hay ninguno". */
+  totalServicios: number
+  /** Vacío mientras no se configure en Settings. */
+  carpetaRaiz: string
+  /** Hay un valor en Settings pero no se encontraron los repos ahí. */
+  problemaRaiz: string | null
+  trabajos: Trabajo[]
+  lote: Lote | null
+  actualizandoRepos: boolean
+  /** Sube cada vez que se regenera el estado de los repos, para que el panel lo vuelva a pedir. */
+  versionRepos: number
+  avisoServicios: Aviso | null
+  avisoRepos: Aviso | null
+}
+
+/**
+ * Las peticiones del panel se cortan a los 2 minutos y un pull con build tarda más, así que las
+ * acciones largas solo se inician aquí y el panel sigue su avance con `servicios.get`.
+ */
+export type Inicio = { iniciado: boolean; detalle?: string }
+
+declare module 'orca' {
+  interface PluginRequests {
+    'servicios.get': { input: Record<string, never>; output: EstadoServicios }
+    'servicio.relanzar': { input: { name: string }; output: Inicio }
+    'repos.traer': { input: { carpetas: string[] }; output: Inicio }
+    'repos.get': { input: Record<string, never>; output: RepoSnapshot | null }
+    /** Vuelve a recorrer la carpeta raíz; lo usa la vista "Elegir repos". */
+    'config.get': { input: Record<string, never>; output: Configuracion }
+    'config.elegir': { input: { carpetas: string[] }; output: Configuracion }
+    'repos.refresh': { input: Record<string, never>; output: Inicio }
+    'reporte.abrir': { input: Record<string, never>; output: { opened: boolean } }
+  }
+}
