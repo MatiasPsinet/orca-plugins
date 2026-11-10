@@ -162,6 +162,21 @@ export function conContenedor(r: RepoDetectado, c: Contenedor): RepoDetectado {
   return { ...r, docker: { servicio: c.servicio, puerto: c.puerto!, proyecto: c.proyecto, archivos: c.archivos } }
 }
 
+/**
+ * Cómo se levanta el servicio ahora. Que exista un contenedor de la app, aunque esté detenido, dice
+ * que ese dev la usa en Docker; solo se toma como local si en ese momento responde en su puerto local
+ * (la levantó con `dotnet run`). Sin ningún contenedor, local si se sabe su puerto.
+ */
+export function elegirModo(o: {
+  contenedor: 'corriendo' | 'detenido' | 'ninguno'
+  tieneLocal: boolean
+  localResponde: boolean
+}): 'local' | 'docker' {
+  if (o.contenedor === 'corriendo') return 'docker'
+  if (o.contenedor === 'detenido') return o.tieneLocal && o.localResponde ? 'local' : 'docker'
+  return o.tieneLocal ? 'local' : 'docker'
+}
+
 /** El mismo repo con el modo cambiado, si ese modo está disponible. */
 export function conModo(r: RepoDetectado, modo: 'local' | 'docker'): RepoDetectado {
   if (modo === 'docker' && r.docker) return { ...r, modo, puerto: r.docker.puerto }

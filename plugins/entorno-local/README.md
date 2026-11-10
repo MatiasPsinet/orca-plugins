@@ -31,7 +31,11 @@ Cada servicio se puede levantar de dos formas, y el plugin usa la que estés usa
 - **Local**: `dotnet run --project presentation` o `npm run start`, en la terminal de Orca del repo, con el puerto de `launchSettings.json` o `angular.json`.
 - **Docker**: el contenedor de la app, venga del `docker-compose.yml` del repo o de un compose general que levante todos los servicios. El plugin le pregunta a Docker por los contenedores que existen, corriendo o detenidos, y asocia cada repo con el suyo por nombre (`users` o `users-service` con Users, `frontend` con Front…; nunca `users-module-postgres`). Revisa el puerto que ese contenedor publica y reinicia o trae dev con el mismo proyecto y archivo compose del que salió. Si no hay ningún contenedor, usa el servicio con `build:` del `docker-compose.yml` del repo y su puerto (`SERVICE_PORT` del `.env` si lo cambiaste).
 
-Para decidir el modo lo vuelve a preguntar al cargar y justo antes de reiniciar o traer dev: si el contenedor está corriendo, Docker; si no, el local cuando hay `launchSettings.json`, y Docker si no. `launchSettings.json` está en el `.gitignore` de los repos, así que si nunca lo creaste el plugin igual detecta el servicio por Docker.
+Para decidir el modo lo vuelve a preguntar al cargar y justo antes de reiniciar o traer dev:
+
+- Si el contenedor está corriendo, Docker.
+- Si el contenedor existe pero está detenido, Docker, salvo que en ese momento el servicio responda en su puerto local (lo levantaste con `dotnet run`). Así, detener un contenedor y presionar ↻ lo vuelve a levantar en Docker.
+- Si no hay ningún contenedor de ese servicio, local cuando hay `launchSettings.json`, y Docker si no. `launchSettings.json` está en el `.gitignore` de los repos, así que si nunca lo creaste el plugin igual detecta el servicio por Docker.
 
 ## Qué hace
 

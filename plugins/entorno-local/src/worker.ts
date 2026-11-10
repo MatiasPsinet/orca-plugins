@@ -6,7 +6,8 @@ import './protocol'
 import type { Aviso, Configuracion, EstadoServicios, Lote, PlanTraerDev, RepoDetectado, ServiceResult, Trabajo } from './protocol'
 import { REPORTE_RELATIVO, carpetaRaiz, choques, estadoPath, fijarRaiz, normalizarRaiz, parseSnapshot } from './repos'
 import {
-  FORMATO_INSPECT, conContenedor, conModo, contenedorDeRepo, detectar, guardarElegidos, leerContenedores, leerElegidos, visibles,
+  FORMATO_INSPECT, conContenedor, conModo, contenedorDeRepo, detectar, elegirModo, guardarElegidos, leerContenedores, leerElegidos,
+  visibles,
 } from './descubrir'
 import type { Contenedor } from './descubrir'
 import {
@@ -229,22 +230,31 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     }
   }
 
-  /**
-   * Docker si el contenedor de la app está corriendo; si no, `dotnet run`/`npm` cuando se sabe su
-   * puerto, y si no, Docker (con el contenedor detenido que haya, o el compose del repo).
-   */
-  const conModoReal = (r: RepoDetectado, contenedores: Contenedor[]): RepoDetectado => {
+  /** Las reglas están en `elegirModo`; aquí solo se junta lo observado. */
+  const conModoReal = async (r: RepoDetectado, contenedores: Contenedor[]): Promise<RepoDetectado> => {
     const c = contenedorDeRepo(r, contenedores)
     const conDocker = c && r.tipo ? conContenedor(r, c) : r
     if (!conDocker.docker) return conDocker
-    return conModo(conDocker, c?.corriendo || !conDocker.local ? 'docker' : 'local')
+    // Solo hace falta mirar el puerto local cuando el contenedor existe pero está detenido.
+    const localResponde = c && !c.corriendo && conDocker.local
+      ? (await checkService({
+        name: r.nombre,
+        url: `http://localhost:${conDocker.local}${r.tipo === 'dotnet' ? '/health' : '/'}`,
+      }, fetcher)).up
+      : false
+    return conModo(conDocker, elegirModo({
+      contenedor: !c ? 'ninguno' : c.corriendo ? 'corriendo' : 'detenido',
+      tieneLocal: conDocker.local !== null,
+      localResponde,
+    }))
   }
 
   const descubrir = async (raiz: string) => {
     const carpetas = await readdir(raiz).catch(() => [] as string[])
     const repos = (await Promise.all(carpetas.map(c => detectar(c, archivosDe(raiz))))).filter((r): r is RepoDetectado => r !== null)
     const contenedores = await leerDocker()
-    return repos.map(r => conModoReal(r, contenedores)).sort((a, b) => a.nombre.localeCompare(b.nombre))
+    const conModo = await Promise.all(repos.map(r => conModoReal(r, contenedores)))
+    return conModo.sort((a, b) => a.nombre.localeCompare(b.nombre))
   }
 
   const armarServicios = () => {
@@ -255,7 +265,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   const servicioActual = async (carpetaRepo: string): Promise<Service | undefined> => {
     const i = mostrados.findIndex(r => r.carpeta === carpetaRepo)
     if (i >= 0) {
-      const repo = conModoReal(mostrados[i], await leerDocker())
+      const repo = await conModoReal(mostrados[i], await leerDocker())
       mostrados = mostrados.map(r => (r.carpeta === carpetaRepo ? repo : r))
       detectados = detectados.map(r => (r.carpeta === carpetaRepo ? repo : r))
       armarServicios()

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import {
-  conContenedor, conModo, contenedorDeRepo, detectar, guardarElegidos, leerContenedores, leerElegidos, leerEnv, nombreCorto,
+  conContenedor, conModo, contenedorDeRepo, detectar, elegirModo, guardarElegidos, leerContenedores, leerElegidos, leerEnv, nombreCorto,
   puertoAngular, puertoDotnet, servicioCompose, visibles,
 } from './descubrir'
 import { cliCompose, comandoArranque, servicioDe } from './servicios'
@@ -151,4 +151,16 @@ test('con el contenedor real, reinicia con ese compose y revisa su puerto', () =
   assert.equal(s.url, 'http://localhost:5158/health')
   assert.equal(cliCompose(notif.docker!), "docker compose -p 'psinet' -f 'C:/compose/docker-compose.yml'")
   assert.equal(comandoArranque(s), "docker compose -p 'psinet' -f 'C:/compose/docker-compose.yml' up -d --force-recreate --no-deps notifications")
+})
+
+test('un contenedor detenido indica Docker, salvo que el servicio ya responda en local', () => {
+  const m = (contenedor: 'corriendo' | 'detenido' | 'ninguno', tieneLocal: boolean, localResponde = false) =>
+    elegirModo({ contenedor, tieneLocal, localResponde })
+  assert.equal(m('corriendo', true), 'docker')
+  // El caso del reporte: detuvo Users en Docker y tenía launchSettings.json.
+  assert.equal(m('detenido', true), 'docker')
+  assert.equal(m('detenido', true, true), 'local')
+  assert.equal(m('detenido', false), 'docker')
+  assert.equal(m('ninguno', true), 'local')
+  assert.equal(m('ninguno', false), 'docker')
 })
