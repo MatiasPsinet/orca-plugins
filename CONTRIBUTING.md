@@ -60,3 +60,7 @@ Son dos pasos, porque la entrada del índice tiene que apuntar a un commit que y
 `release-entry` calcula el hash sobre lo que está commiteado, no sobre tu carpeta, y avisa si tienes cambios sin commit. Generarla en `main` después del merge evita que un squash o un rebase deje el índice apuntando a un commit que ya no existe.
 
 Para probar la versión antes del segundo PR, cárgala en desarrollo con `orca plugin dev watch plugins/<id>`; queda como `local.<id>` y se descarga con Ctrl+C, sin tocar la instalada desde el catálogo.
+
+## Si lo tenías instalado desde una carpeta
+
+Un plugin instalado con `orca plugin install <carpeta>` queda como `local.<id>`, y el del catálogo como `psinet.<id>`: para Orca son dos plugins distintos, cada uno con sus permisos y sus ajustes. Para no ver el panel y la barra de estado repetidos, instala el del catálogo, desinstala el local (`orca plugin uninstall local.<id>`) y vuelve a cargar los ajustes del plugin en Settings → Plugins.
