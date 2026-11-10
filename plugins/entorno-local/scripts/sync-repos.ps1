@@ -60,6 +60,14 @@ foreach ($r in $lista) {
     $info.fetchOk = ($LASTEXITCODE -eq 0)
     $info.rama = (git -C $p branch --show-current)
     $info.cambiosSinCommit = (Get-Lines (git -C $p status --porcelain)).Count
+
+    # Un repo sin rama dev (otra convención, o recién creado) solo informa rama y cambios.
+    git -C $p rev-parse --verify --quiet origin/dev 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        $info.sinDev = $true
+        $result.repos += $info
+        continue
+    }
     $info.origenDev = (git -C $p rev-parse origin/dev 2>$null)
     $info.devLocalAtrasado = [int](git -C $p rev-list --count dev..origin/dev 2>$null)
     $info.commitsNuevos = Get-Lines (git -C $p log --format='%h|%ad|%an|%s' --date=short -n 60 dev..origin/dev 2>$null)
@@ -80,8 +88,8 @@ foreach ($r in $lista) {
             for ($i = 1; $i -lt $all.Count -and $all[$i].Trim(); $i++) { $conflicts += $all[$i] }
         }
         $info.archivosEnConflicto = $conflicts
-        $info.migracionesDeMiRama = @(Get-Lines (git -C $p diff --name-only origin/dev...HEAD) | Where-Object { (Get-Kind $_) -eq 'migracion' })
-        $info.migracionesNuevasEnDev = @(Get-Lines (git -C $p diff --name-only HEAD...origin/dev) | Where-Object { (Get-Kind $_) -eq 'migracion' })
+        $info.migracionesDeMiRama = @(Get-Lines (git -C $p diff --name-only origin/dev...HEAD 2>$null) | Where-Object { (Get-Kind $_) -eq 'migracion' })
+        $info.migracionesNuevasEnDev = @(Get-Lines (git -C $p diff --name-only HEAD...origin/dev 2>$null) | Where-Object { (Get-Kind $_) -eq 'migracion' })
     }
 
     if ($r.infra -and $r.pres) {
@@ -131,3 +139,6 @@ if ($Precheck) {
     if ($hayNovedades) { exit 0 } else { exit 1 }
 }
 $result | ConvertTo-Json -Depth 6
+# Sin esto pwsh -File sale con el $LASTEXITCODE del último git o dotnet ef, y un repo sin dev o
+# una BD apagada hacen parecer que falló todo. Los problemas de cada repo ya van en el JSON.
+exit 0

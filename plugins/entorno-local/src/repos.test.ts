@@ -122,3 +122,10 @@ test('la carpeta raíz acepta comillas, espacios y barra final', () => {
   assert.equal(normalizarRaiz('C:\\Dev\\'), 'C:\\Dev')
   assert.equal(normalizarRaiz(undefined), '')
 })
+
+test('un repo sin origin/dev no es un error ni ofrece traer dev', () => {
+  const s = parseSnapshot(estado([{ repo: 'Module-Doc-Security-Layer', fetchOk: false, rama: 'main', cambiosSinCommit: 0, sinDev: true }]), 1)
+  assert.deepEqual(s.avisos, [])
+  assert.equal(s.filas[0].traerDev, null)
+  assert.ok(s.filas[0].detalle.atraso.startsWith('Este repo no tiene rama dev'))
+})

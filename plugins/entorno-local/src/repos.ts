@@ -30,6 +30,8 @@ type RawRepo = {
   commitsNuevos?: string[] | string | null
   archivosQueRequierenAccion?: { tipo: string; archivo: string }[] | { tipo: string; archivo: string }
   comandoAplicar?: string
+  /** El repo no tiene origin/dev: no hay con qué comparar. */
+  sinDev?: boolean
 }
 
 function planTraerDev(r: RawRepo, sinCommit: number): PlanTraerDev | null {
@@ -62,6 +64,7 @@ function commit(linea: string): string {
 }
 
 function detalleAtraso(r: RawRepo, rama: string, atraso: number): string {
+  if (r.sinDev) return 'Este repo no tiene rama dev en origin: no se compara ni se puede traer dev.'
   const lineas: string[] = []
   if (r.fetchOk === false) lineas.push('No se pudo hacer fetch de origin/dev; el dato puede estar viejo.')
 
@@ -124,7 +127,8 @@ export function parseSnapshot(json: string, actualizadoEn: number): RepoSnapshot
     const rama = r.rama || '(sin rama)'
     const enHistoria = rama !== 'dev'
 
-    if (r.fetchOk === false) avisos.push(`${nombre}: no se pudo hacer fetch de origin/dev`)
+    // Un repo sin dev no es un error: el fetch de dev falla porque la rama no existe.
+    if (r.fetchOk === false && !r.sinDev) avisos.push(`${nombre}: no se pudo hacer fetch de origin/dev`)
     if (r.ramaConConflictos) {
       const archivos = asList(r.archivosEnConflicto)
       avisos.push(`${nombre}: la rama ${rama} chocaría con dev${archivos.length ? ` en ${archivos.join(', ')}` : ''}`)
