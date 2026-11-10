@@ -50,19 +50,68 @@ export type Archivos = {
   existe(repo: string, ruta: string): Promise<boolean>
 }
 
+/** Variables de un `.env` (KEY=valor, sin comillas ni comentarios). */
+export function leerEnv(texto: string | null): Record<string, string> {
+  const vars: Record<string, string> = {}
+  for (const linea of (texto ?? '').split(/\r?\n/)) {
+    const m = linea.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/)
+    if (m) vars[m[1]] = m[2].replace(/^["']|["']$/g, '')
+  }
+  return vars
+}
+
+/**
+ * El servicio de la app en un docker-compose.yml: el primero bajo `services:` que tiene `build:`
+ * y publica un puerto. El puerto del host respeta `${VAR:-defecto}` con el `.env` del repo.
+ */
+export function servicioCompose(yaml: string, env: Record<string, string>): { servicio: string; puerto: number } | null {
+  const bloques: [string, string[]][] = []
+  let enServices = false
+  for (const linea of sinBom(yaml).split(/\r?\n/)) {
+    if (/^services:\s*$/.test(linea)) { enServices = true; continue }
+    if (/^\S/.test(linea) && !linea.startsWith('#')) enServices = false
+    if (!enServices) continue
+    const clave = linea.match(/^  ([A-Za-z0-9_.-]+):\s*$/)
+    if (clave) bloques.push([clave[1], []])
+    else bloques.at(-1)?.[1].push(linea)
+  }
+  for (const [servicio, lineas] of bloques) {
+    const texto = lineas.join('\n')
+    if (!/^\s+build:/m.test(texto)) continue
+    const m = texto.match(/-\s*["']?(?:\$\{(\w+):-(\d+)\}|(\d+)):\d+["']?/)
+    if (!m) continue
+    const puerto = Number(m[1] ? (env[m[1]] || m[2]) : m[3])
+    if (puerto) return { servicio, puerto }
+  }
+  return null
+}
+
 /** Clasifica una carpeta de la raíz; null si no es un repo git. */
 export async function detectar(carpeta: string, archivos: Archivos): Promise<RepoDetectado | null> {
   if (!(await archivos.existe(carpeta, '.git'))) return null
   const base = { carpeta, nombre: nombreCorto(carpeta) }
 
+  // launchSettings.json suele estar en el .gitignore: no todos lo tienen, por eso Docker es la otra fuente.
   const launch = await archivos.leer(carpeta, 'presentation\\Properties\\launchSettings.json')
-  const puertoNet = launch ? puertoDotnet(launch) : null
-  if (puertoNet) return { ...base, tipo: 'dotnet', puerto: puertoNet }
-
   const angular = await archivos.leer(carpeta, 'angular.json')
-  if (angular !== null) return { ...base, tipo: 'angular', puerto: puertoAngular(angular) }
+  const compose = await archivos.leer(carpeta, 'docker-compose.yml')
+  const docker = compose ? servicioCompose(compose, leerEnv(await archivos.leer(carpeta, '.env'))) : null
 
-  return { ...base, tipo: null, puerto: null }
+  const tipo = angular !== null ? 'angular'
+    : launch || (docker && (await archivos.existe(carpeta, 'presentation'))) ? 'dotnet'
+      : null
+  if (!tipo) return { ...base, tipo: null, puerto: null, local: null, docker: null, modo: null }
+
+  const local = tipo === 'angular' ? puertoAngular(angular!) : launch ? puertoDotnet(launch) : null
+  const modo = local ? 'local' : docker ? 'docker' : null
+  return { ...base, tipo, local, docker, modo, puerto: modo === 'local' ? local : docker?.puerto ?? null }
+}
+
+/** El mismo repo con el modo cambiado, si ese modo está disponible. */
+export function conModo(r: RepoDetectado, modo: 'local' | 'docker'): RepoDetectado {
+  if (modo === 'docker' && r.docker) return { ...r, modo, puerto: r.docker.puerto }
+  if (modo === 'local' && r.local) return { ...r, modo, puerto: r.local }
+  return r
 }
 
 /**

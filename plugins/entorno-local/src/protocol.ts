@@ -35,7 +35,14 @@ export type RepoDetectado = {
   carpeta: string
   nombre: string
   tipo: 'dotnet' | 'angular' | null
+  /** El puerto del modo en uso. */
   puerto: number | null
+  /** Con `dotnet run` / `npm run start` (de launchSettings.json o angular.json). */
+  local: number | null
+  /** El servicio de la app en el docker-compose.yml del repo. */
+  docker: { servicio: string; puerto: number } | null
+  /** Cómo se levanta ahora: se decide preguntándole a Docker si el contenedor está corriendo. */
+  modo: 'local' | 'docker' | null
 }
 
 export type Configuracion = {

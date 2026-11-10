@@ -7,29 +7,47 @@ Muestra y maneja, desde Orca, los repos y servicios que tienes en tu carpeta de 
 - Windows, con PowerShell 7 (`pwsh`) y Git en el PATH.
 - Para los backends: el SDK de .NET y `dotnet-ef` (`dotnet tool install --global dotnet-ef`).
 - Para el front: Node y npm.
+- Si levantas los servicios en Docker: Docker Desktop con `docker compose`.
 - Una carpeta raíz con un subdirectorio por repo, todos con `origin/dev`.
 
 ## Configurar
 
 1. En Settings → Plugins → Entorno Local, pon la **carpeta raíz de los repos**, por ejemplo `C:\Users\tu-usuario\Dev`. Se acepta pegada con comillas.
 2. Abre el panel **Repos** y presiona **Elegir repos**. Aparecen todos los repos git que hay en esa carpeta, cada uno con lo que se detectó:
-   - **Servicio .NET**: tiene `presentation/Properties/launchSettings.json`. El puerto sale del primer perfil `Project` y se revisa `/health`; se levanta con `dotnet run --project presentation`.
-   - **Angular**: tiene `angular.json`. Puerto de `serve` o 4200; se levanta con `npm run start`.
+   - **Servicio .NET**: tiene `presentation/Properties/launchSettings.json` (el puerto sale del primer perfil `Project`) o un `docker-compose.yml` con su app. Se revisa `/health`.
+   - **Angular**: tiene `angular.json`. Puerto de `serve` o 4200.
    - **Solo repo**: se muestra su estado de git, sin servicio.
 
    Mientras no elijas nada se muestran los que se pueden levantar.
 
 Los servicios no se configuran a mano: si cambia un puerto o agregas un repo, basta con volver a abrir **Elegir repos**.
 
+### Con o sin Docker
+
+Cada servicio se puede levantar de dos formas, y el plugin usa la que estés usando:
+
+- **Local**: `dotnet run --project presentation` o `npm run start`, en la terminal de Orca del repo, con el puerto de `launchSettings.json` o `angular.json`.
+- **Docker**: el servicio con `build:` del `docker-compose.yml` del repo, con el puerto que publica (`SERVICE_PORT` del `.env` del repo si lo cambiaste).
+
+Para saber cuál, le pregunta a Docker si hay un contenedor corriendo de ese servicio (por su etiqueta de compose), al cargar y justo antes de reiniciar o traer dev. Si no está corriendo, usa el local cuando hay `launchSettings.json`, y Docker si no. `launchSettings.json` está en el `.gitignore` de los repos, así que si nunca lo creaste el plugin igual detecta el servicio por su `docker-compose.yml`.
+
 ## Qué hace
 
 **Barra de estado.** «Servicios N/M» en verde o en rojo con los caídos; cada 30 segundos revisa los servicios elegidos y avisa con una notificación si uno que estaba arriba se cae.
 
-**Servicios.** Estado de cada uno y un botón para reiniciarlo: corta lo que corre en su terminal con Ctrl+C, espera el prompt y vuelve a lanzar el servicio. Si el repo no tiene terminal, la crea con el nombre del servicio y su puerto. Los backends arrancan con los logs de ASP.NET Core, EF Core y HttpClient en Warning (variables de esa sesión, sin tocar `appsettings`).
+**Servicios.** Estado de cada uno y un botón para reiniciarlo en la terminal de su repo. Si el repo no tiene terminal, la crea con el nombre del servicio y su puerto.
+
+- Local: corta lo que corre con Ctrl+C, espera el prompt y vuelve a lanzar el servicio. Los backends arrancan con los logs de ASP.NET Core, EF Core y HttpClient en Warning (variables de esa sesión, sin tocar `appsettings`).
+- Docker: `docker compose up -d --force-recreate --no-deps <servicio>`, que recrea solo la app sin tocar la base ni los demás contenedores.
 
 **Repos.** Por repo: archivos con cambios sin commit, atraso respecto de `origin/dev` y migraciones pendientes en tu BD. Al pasar el mouse por cada valor se ve el detalle: los commits que llegaron, los archivos que piden algo después del pull, los conflictos que tendría tu rama, las migraciones pendientes y el comando para aplicarlas.
 
-**Traer dev.** Aparece en los repos que están en `dev`, sin cambios y atrasados. Vuelve a revisar con git que sigan así y corre en la terminal del servicio `git pull --ff-only origin dev`, `dotnet restore` o `npm install` si cambiaron paquetes, `dotnet ef database update` si hay migraciones, y el servicio de nuevo, todo encadenado con `&&`: si un paso falla, el servicio no se relanza encima. Con **Traer todo** lo hace con todos los atrasados, uno a la vez. Un repo sin servicio se actualiza con el pull solamente.
+**Traer dev.** Aparece en los repos que están en `dev`, sin cambios y atrasados. Vuelve a revisar con git que sigan así y corre en la terminal del servicio, todo encadenado con `&&` para que si un paso falla el servicio no se relance encima:
+
+- Local: `git pull --ff-only origin dev`, `dotnet restore` o `npm install` si cambiaron paquetes, `dotnet ef database update` si hay migraciones, y el servicio de nuevo.
+- Docker: `git pull --ff-only origin dev`; si hay migraciones, `docker compose stop <servicio>` y `dotnet ef database update` desde tu equipo contra la BD del contenedor; y `docker compose up -d --build --no-deps <servicio>` para levantarlo con la imagen reconstruida.
+
+Con **Traer todo** lo hace con todos los atrasados, uno a la vez. Un repo sin servicio se actualiza con el pull solamente.
 
 Los trabajos largos siguen aunque cierres el panel; al volver a abrirlo se ve en qué van o cómo terminaron. Las secciones se pueden plegar a una línea con su resumen.
 

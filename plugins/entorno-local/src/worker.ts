@@ -5,14 +5,16 @@ import { homedir } from 'node:os'
 import './protocol'
 import type { Aviso, Configuracion, EstadoServicios, Lote, PlanTraerDev, RepoDetectado, ServiceResult, Trabajo } from './protocol'
 import { REPORTE_RELATIVO, carpetaRaiz, estadoPath, fijarRaiz, normalizarRaiz, parseSnapshot } from './repos'
-import { detectar, guardarElegidos, leerElegidos, visibles } from './descubrir'
+import { conModo, detectar, guardarElegidos, leerElegidos, visibles } from './descubrir'
 import {
-  carpeta, comandoArranque, comandoTraerDev, enPrompt, servicioDe, terminalDelRepo, tituloTerminal, ultimoError,
+  carpeta, comandoArranque, comandoTraerDev, enPrompt, leerMarca, marcaFin, servicioDe, terminalDelRepo, tituloTerminal,
+  ultimoError,
 } from './servicios'
 import type { Service, TerminalListada } from './servicios'
 
 const REFRESH_TIMEOUT_MS = 110_000
 const CLI_TIMEOUT_MS = 20_000
+const DOCKER_TIMEOUT_MS = 8_000
 const PROMPT_TIMEOUT_MS = 30_000
 const ARRANQUE_TIMEOUT_MS = 180_000
 // Pull + restore + migraciones + build pueden tardar bastante más que un arranque.
@@ -204,10 +206,46 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     existe: (repo: string, ruta: string) => existe(`${raiz}\\${repo}\\${ruta}`),
   })
 
+  /**
+   * Docker si el contenedor de la app está corriendo; si no, `dotnet run`/`npm` cuando se sabe su
+   * puerto, y si no, Docker. Sin Docker instalado o con Docker Desktop apagado, cuenta como no corriendo.
+   */
+  const conModoReal = async (raiz: string, r: RepoDetectado): Promise<RepoDetectado> => {
+    if (!r.docker) return r
+    let corriendoEnDocker = false
+    try {
+      // Por etiqueta y no con `docker compose ps`: compose falla si al .env le falta una variable obligatoria.
+      const salida = await ejecutar('docker', [
+        'ps', '-q', '--filter', `label=com.docker.compose.service=${r.docker.servicio}`,
+      ], DOCKER_TIMEOUT_MS)
+      corriendoEnDocker = salida.trim() !== ''
+    } catch {
+      // Sin docker o sin daemon.
+    }
+    return conModo(r, corriendoEnDocker || !r.local ? 'docker' : 'local')
+  }
+
   const descubrir = async (raiz: string) => {
     const carpetas = await readdir(raiz).catch(() => [] as string[])
-    const repos = await Promise.all(carpetas.map(c => detectar(c, archivosDe(raiz))))
-    return repos.filter((r): r is RepoDetectado => r !== null).sort((a, b) => a.nombre.localeCompare(b.nombre))
+    const repos = (await Promise.all(carpetas.map(c => detectar(c, archivosDe(raiz))))).filter((r): r is RepoDetectado => r !== null)
+    const conModo = await Promise.all(repos.map(r => conModoReal(raiz, r)))
+    return conModo.sort((a, b) => a.nombre.localeCompare(b.nombre))
+  }
+
+  const armarServicios = () => {
+    servicios = mostrados.map(servicioDe).filter((s): s is Service => s !== null)
+  }
+
+  /** Antes de actuar se vuelve a preguntar el modo: pudo pasar de Docker a dotnet run o al revés. */
+  const servicioActual = async (carpetaRepo: string): Promise<Service | undefined> => {
+    const i = mostrados.findIndex(r => r.carpeta === carpetaRepo)
+    if (i >= 0) {
+      const repo = await conModoReal(carpetaRaiz(), mostrados[i])
+      mostrados = mostrados.map(r => (r.carpeta === carpetaRepo ? repo : r))
+      detectados = detectados.map(r => (r.carpeta === carpetaRepo ? repo : r))
+      armarServicios()
+    }
+    return servicios.find(s => s.repo === carpetaRepo)
   }
 
   let problemaRaiz: string | null = null
@@ -224,7 +262,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       fijarRaiz(valor)
     }
     mostrados = visibles(detectados, leerElegidos(ajustes.reposElegidos))
-    servicios = mostrados.map(servicioDe).filter((s): s is Service => s !== null)
+    armarServicios()
     versionRepos++
     await refresh().catch(() => undefined)
   }
@@ -248,21 +286,35 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   }
 
   /** Espera /health; si el comando terminó antes (falló un paso), deja de esperar y trae el error. */
-  const esperarArriba = async (service: Service, handle: string | null, timeoutMs: number) => {
+  /**
+   * Con `dotnet run`/`npm` el comando no termina mientras el servicio corre: si aparece la marca de fin
+   * es que falló. Con Docker el comando sí termina, y hasta entonces el contenedor viejo puede seguir
+   * respondiendo /health; por eso primero se espera la marca y recién después el /health.
+   */
+  const esperarArriba = async (service: Service, handle: string | null, id: string, timeoutMs: number) => {
     const limite = Date.now() + timeoutMs
+    let terminoBien = false
     while (Date.now() < limite) {
       await esperar(3_000)
-      if ((await checkService(service, fetcher)).up) return { up: true, error: null }
-      if (handle) {
-        const tail: string[] = (await orcaCli(['terminal', 'read', '--terminal', handle, '--limit', '40'])).terminal?.tail ?? []
-        if (enPrompt(tail)) return { up: false, error: ultimoError(tail) ?? 'el comando terminó sin levantar el servicio' }
+      if (handle && !terminoBien) {
+        const tail: string[] = (await orcaCli(['terminal', 'read', '--terminal', handle, '--limit', '60'])).terminal?.tail ?? []
+        const marca = leerMarca(tail, id)
+        if (marca === 'error' || (marca === 'ok' && service.modo === 'local')) {
+          const antes = tail.slice(0, tail.findIndex(l => l.includes(`[entorno] ${marca} ${id}`)))
+          return { up: false, error: ultimoError(antes) ?? 'el comando terminó sin levantar el servicio' }
+        }
+        terminoBien = marca === 'ok'
+        if (service.modo === 'docker' && !terminoBien) continue
       }
+      if ((await checkService(service, fetcher)).up) return { up: true, error: null }
     }
     return { up: false, error: `no respondió en ${Math.round(timeoutMs / 60_000)} min; revisa su terminal` }
   }
 
   /** Corta lo que corre en la terminal del servicio y lanza `comando` ahí, a la vista. */
-  const correrEnTerminal = async (service: Service, comando: string, timeoutMs: number) => {
+  const correrEnTerminal = async (service: Service, comandoBase: string, timeoutMs: number) => {
+    const id = Date.now().toString(36)
+    const comando = comandoBase + marcaFin(id)
     const titulo = tituloTerminal(service)
     const { terminals } = await orcaCli(['terminal', 'list']) as { terminals: TerminalListada[] }
     let handle = terminalDelRepo(terminals, service)
@@ -276,10 +328,8 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       await esperarPrompt(handle)
       await orcaCli(['terminal', 'rename', '--terminal', handle, '--title', titulo])
       await orcaCli(['terminal', 'send', '--terminal', handle, '--text', comando, '--enter'])
-      // Sin esto el prompt de antes del Enter se leería como "ya terminó".
-      await esperar(2_000)
     }
-    return esperarArriba(service, handle, timeoutMs)
+    return esperarArriba(service, handle, id, timeoutMs)
   }
 
   /** Marca el servicio como ocupado (sin aviso de caída) mientras corre `tarea`. */
@@ -324,7 +374,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       return { ok: false, texto: `${nombre}: no se pudo revisar git: ${mensaje(error)}` }
     }
 
-    const service = servicios.find(s => s.repo === repo.carpeta)
+    const service = await servicioActual(repo.carpeta)
     if (!service) {
       try {
         await ejecutar('git', ['-C', dir, 'pull', '--ff-only', 'origin', 'dev'], TRAER_DEV_TIMEOUT_MS)
@@ -364,7 +414,8 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     avisoServicios = null
     void conServicio({ servicio: name, tipo: 'relanzar' }, async () => {
       try {
-        const r = await correrEnTerminal(service, comandoArranque(service), ARRANQUE_TIMEOUT_MS)
+        const actual = (await servicioActual(service.repo)) ?? service
+        const r = await correrEnTerminal(actual, comandoArranque(actual), ARRANQUE_TIMEOUT_MS)
         avisoServicios = r.up
           ? { tone: 'success', lineas: [`${name} quedó arriba.`] }
           : { tone: 'danger', lineas: [`${name}: ${r.error ?? 'no levantó'}`] }

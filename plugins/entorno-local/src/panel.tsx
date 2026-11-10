@@ -213,9 +213,12 @@ async function guardarConfig(carpetas: string[]) {
 }
 
 export function describirRepo(r: RepoDetectado): string {
-  if (r.tipo === 'dotnet') return `Servicio .NET en :${r.puerto}`
-  if (r.tipo === 'angular') return `Angular en :${r.puerto}`
-  return 'Solo repo: estado de git, sin servicio'
+  if (!r.tipo) return 'Solo repo: estado de git, sin servicio'
+  const tipo = r.tipo === 'dotnet' ? '.NET' : 'Angular'
+  if (r.modo === 'docker' && r.docker) {
+    return `${tipo} en Docker :${r.docker.puerto} (${r.docker.servicio})${r.local ? ` · sin Docker usa :${r.local}` : ''}`
+  }
+  return `${tipo} :${r.local}${r.docker ? ` · en Docker usaría :${r.docker.puerto}` : ''}`
 }
 
 function ElegirRepos({ c }: { c: Configuracion }) {

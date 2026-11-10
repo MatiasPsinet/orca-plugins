@@ -1,13 +1,23 @@
 import { assert, test } from 'orca/testing'
 import { fijarRaiz } from './repos'
+import { conModo } from './descubrir'
+import type { RepoDetectado } from './protocol'
 import {
-  carpeta, comandoArranque, comandoTraerDev, enPrompt, servicioDe, terminalDelRepo, tituloTerminal, ultimoError,
+  carpeta, comandoArranque, comandoTraerDev, enPrompt, leerMarca, marcaFin, servicioDe, terminalDelRepo, tituloTerminal,
+  ultimoError,
 } from './servicios'
 
 fijarRaiz('C:\\Users\\usuario\\Dev\\')
 
-const crm = servicioDe({ carpeta: 'Module-CRM', nombre: 'CRM', tipo: 'dotnet', puerto: 5103 })!
-const front = servicioDe({ carpeta: 'Angular-Frontend', nombre: 'Front', tipo: 'angular', puerto: 4200 })!
+const repoCrm: RepoDetectado = {
+  carpeta: 'Module-CRM', nombre: 'CRM', tipo: 'dotnet', puerto: 5103, local: 5103,
+  docker: { servicio: 'crm-service', puerto: 5001 }, modo: 'local',
+}
+const crm = servicioDe(repoCrm)!
+const crmDocker = servicioDe(conModo(repoCrm, 'docker'))!
+const front = servicioDe({
+  carpeta: 'Angular-Frontend', nombre: 'Front', tipo: 'angular', puerto: 4200, local: 4200, docker: null, modo: 'local',
+})!
 
 test('la carpeta raíz se normaliza y arma la ruta de cada repo', () => {
   assert.equal(carpeta(crm), 'C:\\Users\\usuario\\Dev\\Module-CRM')
@@ -16,7 +26,33 @@ test('la carpeta raíz se normaliza y arma la ruta de cada repo', () => {
 test('un repo detectado arma su servicio según el tipo', () => {
   assert.equal(crm.url, 'http://localhost:5103/health')
   assert.equal(front.url, 'http://localhost:4200/')
-  assert.equal(servicioDe({ carpeta: 'design-system-library', nombre: 'design-system-library', tipo: null, puerto: null }), null)
+  assert.equal(servicioDe({
+    carpeta: 'design-system-library', nombre: 'design-system-library', tipo: null, puerto: null, local: null, docker: null, modo: null,
+  }), null)
+})
+
+test('en Docker usa el puerto del compose y lo recrea sin tocar la BD', () => {
+  assert.equal(crmDocker.url, 'http://localhost:5001/health')
+  assert.equal(comandoArranque(crmDocker), 'docker compose up -d --force-recreate --no-deps crm-service')
+  assert.equal(tituloTerminal(crmDocker), 'CRM · :5001')
+})
+
+test('traer dev en Docker: baja la app solo si hay que migrar y reconstruye la imagen', () => {
+  const ef = 'dotnet ef database update --project infrastructure --startup-project presentation'
+  const sinNada = { restore: true, npm: false, migraciones: null, configuracion: false }
+  assert.equal(comandoTraerDev(crmDocker, sinNada), 'git pull --ff-only origin dev && docker compose up -d --build --no-deps crm-service')
+  assert.equal(
+    comandoTraerDev(crmDocker, { ...sinNada, migraciones: ef }),
+    `git pull --ff-only origin dev && docker compose stop crm-service && ${ef} && docker compose up -d --build --no-deps crm-service`,
+  )
+})
+
+test('la marca de fin no aparece en el eco del comando', () => {
+  const eco = `PS C:\\Dev\\Module-CRM> docker compose up -d crm-service${marcaFin('abc')}`
+  assert.equal(leerMarca([eco], 'abc'), null)
+  assert.equal(leerMarca([eco, '[entorno] ok abc'], 'abc'), 'ok')
+  assert.equal(leerMarca([eco, 'error x', '[entorno] error abc'], 'abc'), 'error')
+  assert.equal(leerMarca(['[entorno] ok otro'], 'abc'), null)
 })
 
 test('ubica la terminal del repo aunque cambien barras y mayúsculas', () => {

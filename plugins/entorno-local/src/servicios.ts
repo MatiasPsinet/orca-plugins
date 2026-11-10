@@ -9,6 +9,9 @@ export type Service = {
   /** Variables de la sesión; van antes de la cadena con && porque `;` la cortaría. */
   entorno: string | null
   run: string
+  modo: 'local' | 'docker'
+  /** Nombre del servicio en el docker-compose.yml, para el modo Docker. */
+  compose: string | null
 }
 
 // Mismos niveles que start-orca.ps1: Set-Item porque las claves llevan puntos.
@@ -23,17 +26,21 @@ const LOGS_SILENCIOSOS = [
 
 /** Un repo detectado que se puede levantar; null si es solo repo. */
 export function servicioDe(r: RepoDetectado): Service | null {
-  if (!r.tipo || !r.puerto) return null
+  if (!r.tipo || !r.puerto || !r.modo) return null
+  const base = {
+    name: r.nombre,
+    repo: r.carpeta,
+    port: r.puerto,
+    url: r.tipo === 'dotnet' ? `http://localhost:${r.puerto}/health` : `http://localhost:${r.puerto}/`,
+    compose: r.docker?.servicio ?? null,
+  }
+  if (r.modo === 'docker' && r.docker) {
+    // --no-deps: reiniciar la app no toca la base ni los demás contenedores del compose.
+    return { ...base, modo: 'docker', entorno: null, run: `docker compose up -d --force-recreate --no-deps ${r.docker.servicio}` }
+  }
   return r.tipo === 'dotnet'
-    ? {
-      name: r.nombre,
-      repo: r.carpeta,
-      port: r.puerto,
-      url: `http://localhost:${r.puerto}/health`,
-      entorno: LOGS_SILENCIOSOS,
-      run: 'dotnet run --project presentation',
-    }
-    : { name: r.nombre, repo: r.carpeta, port: r.puerto, url: `http://localhost:${r.puerto}/`, entorno: null, run: 'npm run start' }
+    ? { ...base, modo: 'local', entorno: LOGS_SILENCIOSOS, run: 'dotnet run --project presentation' }
+    : { ...base, modo: 'local', entorno: null, run: 'npm run start' }
 }
 
 const conEntorno = (s: Service, cadena: string) => (s.entorno ? `${s.entorno}; ${cadena}` : cadena)
@@ -42,12 +49,33 @@ export const comandoArranque = (s: Service) => conEntorno(s, s.run)
 
 /** Pull, dependencias y migraciones encadenados con &&: si un paso falla, el servicio no se relanza. */
 export function comandoTraerDev(s: Service, plan: PlanTraerDev): string {
+  if (s.modo === 'docker' && s.compose) {
+    // Como se hace a mano: se baja la app, se migra desde el equipo contra la BD del contenedor y se
+    // vuelve a levantar con la imagen reconstruida. Restore y npm install ocurren dentro del build.
+    const pasos = ['git pull --ff-only origin dev']
+    if (plan.migraciones) pasos.push(`docker compose stop ${s.compose}`, plan.migraciones)
+    pasos.push(`docker compose up -d --build --no-deps ${s.compose}`)
+    return pasos.join(' && ')
+  }
   const pasos = ['git pull --ff-only origin dev']
   if (plan.restore) pasos.push('dotnet restore')
   if (plan.npm) pasos.push('npm install')
   if (plan.migraciones) pasos.push(plan.migraciones)
   pasos.push(s.run)
   return conEntorno(s, pasos.join(' && '))
+}
+
+/**
+ * Lo que se agrega al final del comando para saber cómo terminó. El texto se arma con `+` para que
+ * el eco del comando en la terminal no contenga la marca y se confunda con el resultado.
+ */
+export const marcaFin = (id: string) =>
+  `; if ($?) { Write-Host ('[entorno] ' + 'ok ${id}') } else { Write-Host ('[entorno] ' + 'error ${id}') }`
+
+export function leerMarca(lineas: string[], id: string): 'ok' | 'error' | null {
+  if (lineas.some(l => l.includes(`[entorno] error ${id}`))) return 'error'
+  if (lineas.some(l => l.includes(`[entorno] ok ${id}`))) return 'ok'
+  return null
 }
 
 export const tituloTerminal = (s: Service) => `${s.name} · :${s.port}`

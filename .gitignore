@@ -3,6 +3,9 @@ node_modules/
 # Orca las regenera: tipos (orca plugin types), capturas (plugin shot / dev watch --shot)
 .orca/
 
+# Orca transpila el TypeScript al cargar; un `tsc` sin la configuración de .orca deja .js sueltos.
+plugins/*/src/**/*.js
+
 # Locales de cada dev
 .vscode/
 .idea/
