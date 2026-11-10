@@ -22,6 +22,8 @@ Muestra y maneja, desde Orca, los repos y servicios que tienes en tu carpeta de 
 
 Los servicios no se configuran a mano: si cambia un puerto o agregas un repo, basta con volver a abrir **Elegir repos**.
 
+Conviene que cada repo esté agregado en Orca como repo (así su terminal vive en su propio workspace y se ve en su sidebar). Si alguno no lo está, el plugin abre su terminal en el workspace de la carpeta raíz, o en el activo, y entra a la carpeta del repo antes de correr el comando.
+
 ### Con o sin Docker
 
 Cada servicio se puede levantar de dos formas, y el plugin usa la que estés usando:

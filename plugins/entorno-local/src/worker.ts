@@ -311,17 +311,52 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return { up: false, error: `no respondió en ${Math.round(timeoutMs / 60_000)} min; revisa su terminal` }
   }
 
+  /**
+   * Terminales abiertas en otro workspace para un repo que no está agregado en Orca. Se buscan por
+   * handle porque su carpeta es la del workspace que las aloja, no la del repo.
+   */
+  const terminalesPrestadas = new Map<string, string>()
+
+  /** Workspace donde alojar la terminal de un repo que no está agregado en Orca: el de la raíz o el activo. */
+  const workspaceDeRespaldo = async (): Promise<string> => {
+    try {
+      const normal = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+      const { workspaces } = await orca.host.call('workspace.list', {})
+      const ws = workspaces.find(w => normal(w.path) === normal(carpetaRaiz()))
+      if (ws) return ws.id.startsWith('folder:') ? ws.id : `id:${ws.id}`
+    } catch {
+      // Sin la lista se usa el activo.
+    }
+    return 'active'
+  }
+
+  const crearTerminal = async (service: Service, titulo: string, comando: string): Promise<string | null> => {
+    try {
+      const creada = await orcaCli(['terminal', 'create', '--worktree', `path:${carpeta(service)}`, '--title', titulo, '--command', comando])
+      return creada.terminal?.handle ?? null
+    } catch (error) {
+      if (!mensaje(error).includes('selector_not_found')) throw error
+    }
+    // El repo no está agregado en Orca: la terminal va en otro workspace y entra a la carpeta del repo.
+    const enCarpeta = `Set-Location -LiteralPath '${carpeta(service).replace(/'/g, "''")}'; ${comando}`
+    const creada = await orcaCli(['terminal', 'create', '--worktree', await workspaceDeRespaldo(), '--title', titulo, '--command', enCarpeta])
+    const handle: string | null = creada.terminal?.handle ?? null
+    if (handle) terminalesPrestadas.set(service.repo, handle)
+    return handle
+  }
+
   /** Corta lo que corre en la terminal del servicio y lanza `comando` ahí, a la vista. */
   const correrEnTerminal = async (service: Service, comandoBase: string, timeoutMs: number) => {
     const id = Date.now().toString(36)
     const comando = comandoBase + marcaFin(id)
     const titulo = tituloTerminal(service)
     const { terminals } = await orcaCli(['terminal', 'list']) as { terminals: TerminalListada[] }
+    const prestada = terminalesPrestadas.get(service.repo)
     let handle = terminalDelRepo(terminals, service)
+      ?? (prestada && terminals.some(t => t.handle === prestada) ? prestada : null)
 
     if (!handle) {
-      const creada = await orcaCli(['terminal', 'create', '--worktree', `path:${carpeta(service)}`, '--title', titulo, '--command', comando])
-      handle = creada.terminal?.handle ?? null
+      handle = await crearTerminal(service, titulo, comando)
     } else {
       // Ctrl+C sin Enter se escribe tal cual en la terminal.
       await orcaCli(['terminal', 'send', '--terminal', handle, '--text', '\u0003'])
