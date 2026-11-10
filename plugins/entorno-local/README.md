@@ -29,9 +29,9 @@ Conviene que cada repo esté agregado en Orca como repo (así su terminal vive e
 Cada servicio se puede levantar de dos formas, y el plugin usa la que estés usando:
 
 - **Local**: `dotnet run --project presentation` o `npm run start`, en la terminal de Orca del repo, con el puerto de `launchSettings.json` o `angular.json`.
-- **Docker**: el servicio con `build:` del `docker-compose.yml` del repo, con el puerto que publica (`SERVICE_PORT` del `.env` del repo si lo cambiaste).
+- **Docker**: el contenedor de la app, venga del `docker-compose.yml` del repo o de un compose general que levante todos los servicios. El plugin le pregunta a Docker por los contenedores que existen, corriendo o detenidos, y asocia cada repo con el suyo por nombre (`users` o `users-service` con Users, `frontend` con Front…; nunca `users-module-postgres`). Revisa el puerto que ese contenedor publica y reinicia o trae dev con el mismo proyecto y archivo compose del que salió. Si no hay ningún contenedor, usa el servicio con `build:` del `docker-compose.yml` del repo y su puerto (`SERVICE_PORT` del `.env` si lo cambiaste).
 
-Para saber cuál, le pregunta a Docker si hay un contenedor corriendo de ese servicio (por su etiqueta de compose), al cargar y justo antes de reiniciar o traer dev. Si no está corriendo, usa el local cuando hay `launchSettings.json`, y Docker si no. `launchSettings.json` está en el `.gitignore` de los repos, así que si nunca lo creaste el plugin igual detecta el servicio por su `docker-compose.yml`.
+Para decidir el modo lo vuelve a preguntar al cargar y justo antes de reiniciar o traer dev: si el contenedor está corriendo, Docker; si no, el local cuando hay `launchSettings.json`, y Docker si no. `launchSettings.json` está en el `.gitignore` de los repos, así que si nunca lo creaste el plugin igual detecta el servicio por Docker.
 
 ## Qué hace
 
@@ -40,7 +40,7 @@ Para saber cuál, le pregunta a Docker si hay un contenedor corriendo de ese ser
 **Servicios.** Estado de cada uno y un botón para reiniciarlo en la terminal de su repo. Si el repo no tiene terminal, la crea con el nombre del servicio y su puerto.
 
 - Local: corta lo que corre con Ctrl+C, espera el prompt y vuelve a lanzar el servicio. Los backends arrancan con los logs de ASP.NET Core, EF Core y HttpClient en Warning (variables de esa sesión, sin tocar `appsettings`).
-- Docker: `docker compose up -d --force-recreate --no-deps <servicio>`, que recrea solo la app sin tocar la base ni los demás contenedores.
+- Docker: `docker compose -p <proyecto> -f <compose> up -d --force-recreate --no-deps <servicio>`, con el proyecto y el compose del contenedor; recrea solo la app sin tocar la base ni los demás contenedores.
 
 **Repos.** Por repo: archivos con cambios sin commit, atraso respecto de `origin/dev` y migraciones pendientes en tu BD. Al pasar el mouse por cada valor se ve el detalle: los commits que llegaron, los archivos que piden algo después del pull, los conflictos que tendría tu rama, las migraciones pendientes y el comando para aplicarlas.
 

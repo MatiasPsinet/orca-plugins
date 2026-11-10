@@ -95,7 +95,8 @@ export async function detectar(carpeta: string, archivos: Archivos): Promise<Rep
   const launch = await archivos.leer(carpeta, 'presentation\\Properties\\launchSettings.json')
   const angular = await archivos.leer(carpeta, 'angular.json')
   const compose = await archivos.leer(carpeta, 'docker-compose.yml')
-  const docker = compose ? servicioCompose(compose, leerEnv(await archivos.leer(carpeta, '.env'))) : null
+  const delCompose = compose ? servicioCompose(compose, leerEnv(await archivos.leer(carpeta, '.env'))) : null
+  const docker = delCompose ? { ...delCompose, proyecto: null, archivos: [] } : null
 
   const tipo = angular !== null ? 'angular'
     : launch || (docker && (await archivos.existe(carpeta, 'presentation'))) ? 'dotnet'
@@ -105,6 +106,60 @@ export async function detectar(carpeta: string, archivos: Archivos): Promise<Rep
   const local = tipo === 'angular' ? puertoAngular(angular!) : launch ? puertoDotnet(launch) : null
   const modo = local ? 'local' : docker ? 'docker' : null
   return { ...base, tipo, local, docker, modo, puerto: modo === 'local' ? local : docker?.puerto ?? null }
+}
+
+/** Un contenedor de compose, corriendo o detenido, como lo reporta `docker inspect`. */
+export type Contenedor = {
+  servicio: string
+  proyecto: string
+  archivos: string[]
+  corriendo: boolean
+  puerto: number | null
+}
+
+/** El formato que se le pide a `docker inspect`, una línea por contenedor. */
+export const FORMATO_INSPECT = [
+  '{{index .Config.Labels "com.docker.compose.service"}}',
+  '{{index .Config.Labels "com.docker.compose.project"}}',
+  '{{index .Config.Labels "com.docker.compose.project.config_files"}}',
+  '{{.State.Running}}',
+  '{{json .HostConfig.PortBindings}}',
+].join('|')
+
+export function leerContenedores(salida: string): Contenedor[] {
+  return salida.split(/\r?\n/).flatMap(linea => {
+    const [servicio, proyecto, archivos, corriendo, puertos] = linea.split('|')
+    if (!servicio || !proyecto) return []
+    let puerto: number | null = null
+    try {
+      const bindings = Object.values(JSON.parse(puertos || '{}') ?? {}) as { HostPort?: string }[][]
+      const host = bindings.flat().find(b => b?.HostPort)?.HostPort
+      puerto = host ? Number(host) : null
+    } catch {
+      // Sin puertos publicados.
+    }
+    return [{ servicio, proyecto, archivos: (archivos ?? '').split(',').filter(Boolean), corriendo: corriendo === 'true', puerto }]
+  })
+}
+
+const normal = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/**
+ * El contenedor de la app de un repo: por nombre exacto (no "contiene", para no tomar
+ * `users-module-postgres` como Users). Sirve tanto el compose del repo como uno general del equipo
+ * que nombre los servicios `users`, `crm`, `frontend`…
+ */
+export function contenedorDeRepo(r: RepoDetectado, contenedores: Contenedor[]): Contenedor | null {
+  const partes = r.carpeta.split('-')
+  const base = [r.nombre, r.carpeta, r.carpeta.replace(/^Module-/, ''), partes[partes.length - 1]].map(normal)
+  const nombres = new Set([...base, ...base.map(b => `${b}service`), ...(r.docker ? [normal(r.docker.servicio)] : [])])
+  const candidatos = contenedores.filter(c => c.puerto !== null && nombres.has(normal(c.servicio)))
+  return candidatos.find(c => c.corriendo) ?? candidatos[0] ?? null
+}
+
+/** Usa el contenedor real: su servicio, su compose y el puerto que publica. */
+export function conContenedor(r: RepoDetectado, c: Contenedor): RepoDetectado {
+  return { ...r, docker: { servicio: c.servicio, puerto: c.puerto!, proyecto: c.proyecto, archivos: c.archivos } }
 }
 
 /** El mismo repo con el modo cambiado, si ese modo está disponible. */

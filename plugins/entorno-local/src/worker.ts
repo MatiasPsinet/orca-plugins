@@ -5,7 +5,10 @@ import { homedir } from 'node:os'
 import './protocol'
 import type { Aviso, Configuracion, EstadoServicios, Lote, PlanTraerDev, RepoDetectado, ServiceResult, Trabajo } from './protocol'
 import { REPORTE_RELATIVO, carpetaRaiz, estadoPath, fijarRaiz, normalizarRaiz, parseSnapshot } from './repos'
-import { conModo, detectar, guardarElegidos, leerElegidos, visibles } from './descubrir'
+import {
+  FORMATO_INSPECT, conContenedor, conModo, contenedorDeRepo, detectar, guardarElegidos, leerContenedores, leerElegidos, visibles,
+} from './descubrir'
+import type { Contenedor } from './descubrir'
 import {
   carpeta, comandoArranque, comandoTraerDev, enPrompt, leerMarca, marcaFin, servicioDe, terminalDelRepo, tituloTerminal,
   ultimoError,
@@ -210,26 +213,38 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
    * Docker si el contenedor de la app está corriendo; si no, `dotnet run`/`npm` cuando se sabe su
    * puerto, y si no, Docker. Sin Docker instalado o con Docker Desktop apagado, cuenta como no corriendo.
    */
-  const conModoReal = async (raiz: string, r: RepoDetectado): Promise<RepoDetectado> => {
-    if (!r.docker) return r
-    let corriendoEnDocker = false
+  /**
+   * Todos los contenedores de compose, corriendo o detenidos (los detenidos conservan sus etiquetas y
+   * dicen de qué compose salieron). Se pregunta a Docker y no a `docker compose ps`, que falla si al
+   * .env le falta una variable obligatoria. Sin Docker o con el daemon apagado, no hay ninguno.
+   */
+  const leerDocker = async (): Promise<Contenedor[]> => {
     try {
-      // Por etiqueta y no con `docker compose ps`: compose falla si al .env le falta una variable obligatoria.
-      const salida = await ejecutar('docker', [
-        'ps', '-q', '--filter', `label=com.docker.compose.service=${r.docker.servicio}`,
-      ], DOCKER_TIMEOUT_MS)
-      corriendoEnDocker = salida.trim() !== ''
+      const ids = (await ejecutar('docker', ['ps', '-a', '-q', '--filter', 'label=com.docker.compose.service'], DOCKER_TIMEOUT_MS))
+        .split(/\s+/).filter(Boolean)
+      if (ids.length === 0) return []
+      return leerContenedores(await ejecutar('docker', ['inspect', '--format', FORMATO_INSPECT, ...ids], DOCKER_TIMEOUT_MS))
     } catch {
-      // Sin docker o sin daemon.
+      return []
     }
-    return conModo(r, corriendoEnDocker || !r.local ? 'docker' : 'local')
+  }
+
+  /**
+   * Docker si el contenedor de la app está corriendo; si no, `dotnet run`/`npm` cuando se sabe su
+   * puerto, y si no, Docker (con el contenedor detenido que haya, o el compose del repo).
+   */
+  const conModoReal = (r: RepoDetectado, contenedores: Contenedor[]): RepoDetectado => {
+    const c = contenedorDeRepo(r, contenedores)
+    const conDocker = c && r.tipo ? conContenedor(r, c) : r
+    if (!conDocker.docker) return conDocker
+    return conModo(conDocker, c?.corriendo || !conDocker.local ? 'docker' : 'local')
   }
 
   const descubrir = async (raiz: string) => {
     const carpetas = await readdir(raiz).catch(() => [] as string[])
     const repos = (await Promise.all(carpetas.map(c => detectar(c, archivosDe(raiz))))).filter((r): r is RepoDetectado => r !== null)
-    const conModo = await Promise.all(repos.map(r => conModoReal(raiz, r)))
-    return conModo.sort((a, b) => a.nombre.localeCompare(b.nombre))
+    const contenedores = await leerDocker()
+    return repos.map(r => conModoReal(r, contenedores)).sort((a, b) => a.nombre.localeCompare(b.nombre))
   }
 
   const armarServicios = () => {
@@ -240,7 +255,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   const servicioActual = async (carpetaRepo: string): Promise<Service | undefined> => {
     const i = mostrados.findIndex(r => r.carpeta === carpetaRepo)
     if (i >= 0) {
-      const repo = await conModoReal(carpetaRaiz(), mostrados[i])
+      const repo = conModoReal(mostrados[i], await leerDocker())
       mostrados = mostrados.map(r => (r.carpeta === carpetaRepo ? repo : r))
       detectados = detectados.map(r => (r.carpeta === carpetaRepo ? repo : r))
       armarServicios()

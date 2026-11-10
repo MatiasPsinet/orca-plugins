@@ -10,8 +10,18 @@ export type Service = {
   entorno: string | null
   run: string
   modo: 'local' | 'docker'
-  /** Nombre del servicio en el docker-compose.yml, para el modo Docker. */
-  compose: string | null
+  /** `docker compose` con el proyecto y los archivos del contenedor, y el servicio; solo en modo Docker. */
+  compose: { cli: string; servicio: string } | null
+}
+
+const comillas = (s: string) => `'${s.replace(/'/g, "''")}'`
+
+/** `docker compose` apuntando al mismo proyecto y archivos de los que salió el contenedor. */
+export function cliCompose(docker: NonNullable<RepoDetectado['docker']>): string {
+  const partes = ['docker compose']
+  if (docker.proyecto) partes.push(`-p ${comillas(docker.proyecto)}`)
+  for (const archivo of docker.archivos) partes.push(`-f ${comillas(archivo)}`)
+  return partes.join(' ')
 }
 
 // Mismos niveles que start-orca.ps1: Set-Item porque las claves llevan puntos.
@@ -32,11 +42,12 @@ export function servicioDe(r: RepoDetectado): Service | null {
     repo: r.carpeta,
     port: r.puerto,
     url: r.tipo === 'dotnet' ? `http://localhost:${r.puerto}/health` : `http://localhost:${r.puerto}/`,
-    compose: r.docker?.servicio ?? null,
+    compose: r.docker ? { cli: cliCompose(r.docker), servicio: r.docker.servicio } : null,
   }
-  if (r.modo === 'docker' && r.docker) {
+  if (r.modo === 'docker' && base.compose) {
     // --no-deps: reiniciar la app no toca la base ni los demás contenedores del compose.
-    return { ...base, modo: 'docker', entorno: null, run: `docker compose up -d --force-recreate --no-deps ${r.docker.servicio}` }
+    const { cli, servicio } = base.compose
+    return { ...base, modo: 'docker', entorno: null, run: `${cli} up -d --force-recreate --no-deps ${servicio}` }
   }
   return r.tipo === 'dotnet'
     ? { ...base, modo: 'local', entorno: LOGS_SILENCIOSOS, run: 'dotnet run --project presentation' }
@@ -52,9 +63,10 @@ export function comandoTraerDev(s: Service, plan: PlanTraerDev): string {
   if (s.modo === 'docker' && s.compose) {
     // Como se hace a mano: se baja la app, se migra desde el equipo contra la BD del contenedor y se
     // vuelve a levantar con la imagen reconstruida. Restore y npm install ocurren dentro del build.
+    const { cli, servicio } = s.compose
     const pasos = ['git pull --ff-only origin dev']
-    if (plan.migraciones) pasos.push(`docker compose stop ${s.compose}`, plan.migraciones)
-    pasos.push(`docker compose up -d --build --no-deps ${s.compose}`)
+    if (plan.migraciones) pasos.push(`${cli} stop ${servicio}`, plan.migraciones)
+    pasos.push(`${cli} up -d --build --no-deps ${servicio}`)
     return pasos.join(' && ')
   }
   const pasos = ['git pull --ff-only origin dev']

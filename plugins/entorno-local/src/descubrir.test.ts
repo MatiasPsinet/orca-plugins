@@ -1,7 +1,9 @@
 import { assert, test } from 'orca/testing'
 import {
-  conModo, detectar, guardarElegidos, leerElegidos, leerEnv, nombreCorto, puertoAngular, puertoDotnet, servicioCompose, visibles,
+  conContenedor, conModo, contenedorDeRepo, detectar, guardarElegidos, leerContenedores, leerElegidos, leerEnv, nombreCorto,
+  puertoAngular, puertoDotnet, servicioCompose, visibles,
 } from './descubrir'
+import { cliCompose, comandoArranque, servicioDe } from './servicios'
 import type { RepoDetectado } from './protocol'
 
 test('toma el puerto http del primer perfil Project', () => {
@@ -73,7 +75,7 @@ test('sin launchSettings.json detecta el backend por su docker-compose', async (
   const fs = archivos({ 'Module-RRHH': { '.git': '', 'docker-compose.yml': COMPOSE, presentation: '' } })
   assert.deepEqual(await detectar('Module-RRHH', fs), {
     carpeta: 'Module-RRHH', nombre: 'RRHH', tipo: 'dotnet', puerto: 5004, local: null,
-    docker: { servicio: 'rrhh-service', puerto: 5004 }, modo: 'docker',
+    docker: { servicio: 'rrhh-service', puerto: 5004, proyecto: null, archivos: [] }, modo: 'docker',
   })
 })
 
@@ -86,7 +88,7 @@ test('el compose toma el servicio con build y respeta el puerto del .env', () =>
 test('cambiar de modo usa el puerto de ese modo, si existe', () => {
   const r: RepoDetectado = {
     carpeta: 'Module-CRM', nombre: 'CRM', tipo: 'dotnet', puerto: 5103, local: 5103,
-    docker: { servicio: 'crm-service', puerto: 5001 }, modo: 'local',
+    docker: { servicio: 'crm-service', puerto: 5001, proyecto: null, archivos: [] }, modo: 'local',
   }
   assert.equal(conModo(r, 'docker').puerto, 5001)
   assert.equal(conModo(conModo(r, 'docker'), 'local').puerto, 5103)
@@ -109,4 +111,44 @@ test('el ajuste distingue "nunca elegido" de "nada elegido"', () => {
   assert.equal(leerElegidos(undefined), null)
   assert.deepEqual(leerElegidos(guardarElegidos([])), [])
   assert.deepEqual(leerElegidos(guardarElegidos(['Module-CRM', 'Api-gateway'])), ['Module-CRM', 'Api-gateway'])
+})
+
+// Como lo devuelve docker inspect con FORMATO_INSPECT: un compose general del equipo (servicios
+// "notifications", "users"…, puertos de dotnet run hacia el 8080 del contenedor) y sus bases.
+const INSPECT = [
+  'notifications|psinet|C:/compose/docker-compose.yml|true|{"8080/tcp":[{"HostIp":"","HostPort":"5158"}]}',
+  'users|psinet|C:/compose/docker-compose.yml|true|{"8080/tcp":[{"HostIp":"","HostPort":"5267"}]}',
+  'users-module-postgres|psinet|C:/compose/docker-compose.yml|true|{"5432/tcp":[{"HostIp":"","HostPort":"5432"}]}',
+  'rrhh|psinet|C:/compose/docker-compose.yml|false|{"8080/tcp":[{"HostIp":"","HostPort":"5104"}]}',
+  'redis|psinet|C:/compose/docker-compose.yml|true|null',
+].join('\n')
+
+const enDocker = (carpeta: string, nombre: string, servicioRepo: string, puertoRepo: number): RepoDetectado => ({
+  carpeta, nombre, tipo: 'dotnet', puerto: puertoRepo, local: null,
+  docker: { servicio: servicioRepo, puerto: puertoRepo, proyecto: null, archivos: [] }, modo: 'docker',
+})
+
+test('lee los contenedores con su compose y su puerto publicado', () => {
+  const c = leerContenedores(INSPECT)
+  assert.deepEqual(c[0], { servicio: 'notifications', proyecto: 'psinet', archivos: ['C:/compose/docker-compose.yml'], corriendo: true, puerto: 5158 })
+  assert.equal(c.find(x => x.servicio === 'redis')?.puerto, null)
+})
+
+test('asocia el repo con el contenedor de un compose general, sin confundirlo con su base', () => {
+  const c = leerContenedores(INSPECT)
+  const users = enDocker('Module-Users-Authentication', 'Users', 'users-service', 5003)
+  assert.equal(contenedorDeRepo(users, c)?.servicio, 'users')
+  assert.equal(contenedorDeRepo(enDocker('Module-Notifications', 'Notifications', 'notifications-service', 5006), c)?.puerto, 5158)
+  assert.equal(contenedorDeRepo(enDocker('Module-CRM', 'CRM', 'crm-service', 5001), c), null)
+  // Detenido igual sirve: dice de qué compose sale.
+  assert.equal(contenedorDeRepo(enDocker('Module-RRHH', 'RRHH', 'rrhh-service', 5004), c)?.corriendo, false)
+})
+
+test('con el contenedor real, reinicia con ese compose y revisa su puerto', () => {
+  const c = leerContenedores(INSPECT)
+  const notif = conContenedor(enDocker('Module-Notifications', 'Notifications', 'notifications-service', 5006), c[0])
+  const s = servicioDe(conModo(notif, 'docker'))!
+  assert.equal(s.url, 'http://localhost:5158/health')
+  assert.equal(cliCompose(notif.docker!), "docker compose -p 'psinet' -f 'C:/compose/docker-compose.yml'")
+  assert.equal(comandoArranque(s), "docker compose -p 'psinet' -f 'C:/compose/docker-compose.yml' up -d --force-recreate --no-deps notifications")
 })

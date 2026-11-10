@@ -39,8 +39,12 @@ export type RepoDetectado = {
   puerto: number | null
   /** Con `dotnet run` / `npm run start` (de launchSettings.json o angular.json). */
   local: number | null
-  /** El servicio de la app en el docker-compose.yml del repo. */
-  docker: { servicio: string; puerto: number } | null
+  /**
+   * El servicio de la app en Docker: el contenedor que exista (aunque venga de un compose general del
+   * equipo) o, si no hay ninguno, el del docker-compose.yml del repo. `proyecto`/`archivos` vacíos
+   * significan "el compose de la carpeta del repo".
+   */
+  docker: { servicio: string; puerto: number; proyecto: string | null; archivos: string[] } | null
   /** Cómo se levanta ahora: se decide preguntándole a Docker si el contenedor está corriendo. */
   modo: 'local' | 'docker' | null
 }

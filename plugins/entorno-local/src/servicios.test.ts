@@ -11,7 +11,7 @@ fijarRaiz('C:\\Users\\usuario\\Dev\\')
 
 const repoCrm: RepoDetectado = {
   carpeta: 'Module-CRM', nombre: 'CRM', tipo: 'dotnet', puerto: 5103, local: 5103,
-  docker: { servicio: 'crm-service', puerto: 5001 }, modo: 'local',
+  docker: { servicio: 'crm-service', puerto: 5001, proyecto: null, archivos: [] }, modo: 'local',
 }
 const crm = servicioDe(repoCrm)!
 const crmDocker = servicioDe(conModo(repoCrm, 'docker'))!

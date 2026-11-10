@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "entorno-local",
   "name": "Entorno Local",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "Detecta los repos y servicios de tu carpeta de desarrollo: salud en la barra de estado, reiniciar y traer dev desde un panel.",
   "engines": {
     "orca": ">=1.4.248"
