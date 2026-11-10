@@ -39,7 +39,7 @@ test('en Docker usa el puerto del compose y lo recrea sin tocar la BD', () => {
 
 test('traer dev en Docker: baja la app solo si hay que migrar y reconstruye la imagen', () => {
   const ef = 'dotnet ef database update --project infrastructure --startup-project presentation'
-  const sinNada = { restore: true, npm: false, migraciones: null, configuracion: false }
+  const sinNada = { restore: true, npm: false, migraciones: null, configuracion: false, cambiosLocales: 0 }
   assert.equal(comandoTraerDev(crmDocker, sinNada), 'git pull --ff-only origin dev && docker compose up -d --build --no-deps crm-service')
   assert.equal(
     comandoTraerDev(crmDocker, { ...sinNada, migraciones: ef }),
@@ -84,7 +84,7 @@ test('backends arrancan con logs silenciosos y el front con npm', () => {
   assert.equal(tituloTerminal(crm), 'CRM · :5103')
 })
 
-const sinNada = { restore: false, npm: false, migraciones: null, configuracion: false }
+const sinNada = { restore: false, npm: false, migraciones: null, configuracion: false, cambiosLocales: 0 }
 
 test('traer dev encadena con && y deja las variables antes de la cadena', () => {
   const ef = 'dotnet ef database update --project infrastructure --startup-project presentation'

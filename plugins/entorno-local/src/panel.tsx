@@ -73,7 +73,11 @@ export function pasosTraerDev(plan: PlanTraerDev): string {
   if (plan.npm) pasos.push('npm install')
   if (plan.migraciones) pasos.push('dotnet ef database update')
   pasos.push('volver a levantar el servicio')
-  return ['Traer dev en la terminal del servicio:', ...pasos.map((p, i) => `${i + 1}. ${p}`)].join('\n')
+  const lineas = ['Traer dev en la terminal del servicio:', ...pasos.map((p, i) => `${i + 1}. ${p}`)]
+  if (plan.cambiosLocales > 0) {
+    lineas.push('', `Tus ${plan.cambiosLocales === 1 ? 'cambios en 1 archivo' : `cambios en ${plan.cambiosLocales} archivos`} no tocan lo que llega y se conservan.`)
+  }
+  return lineas.join('\n')
 }
 
 export function paraTraer(filas: RepoRow[]): RepoRow[] {

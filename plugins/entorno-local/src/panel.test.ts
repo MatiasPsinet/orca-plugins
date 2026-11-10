@@ -10,7 +10,7 @@ const fila = (repo: string, traer: boolean): RepoRow => ({
   atraso: traer ? 1 : 0,
   pendientesBd: null,
   detalle: { sinCommit: '', atraso: '', bd: '' },
-  traerDev: traer ? { restore: false, npm: false, migraciones: null, configuracion: false } : null,
+  traerDev: traer ? { restore: false, npm: false, migraciones: null, configuracion: false, cambiosLocales: 0 } : null,
 })
 
 test('traer todo solo toma los atrasados, con Users primero y el front al final', () => {

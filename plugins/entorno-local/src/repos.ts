@@ -32,10 +32,24 @@ type RawRepo = {
   comandoAplicar?: string
   /** El repo no tiene origin/dev: no hay con qué comparar. */
   sinDev?: boolean
+  archivosModificados?: string[] | string
+  archivosEntrantes?: string[] | string
 }
 
+const rutaNormal = (ruta: string) => ruta.replace(/\\/g, '/').toLowerCase()
+
+/** Archivos modificados en local que también cambian en lo que trae el pull. */
+export function choques(modificados: string[], entrantes: string[]): string[] {
+  const llegan = new Set(entrantes.map(rutaNormal))
+  return modificados.filter(m => llegan.has(rutaNormal(m)))
+}
+
+const choquesDe = (r: RawRepo) => choques(asList(r.archivosModificados), asList(r.archivosEntrantes))
+
 function planTraerDev(r: RawRepo, sinCommit: number): PlanTraerDev | null {
-  if (r.rama !== 'dev' || sinCommit > 0 || (r.devLocalAtrasado ?? 0) === 0) return null
+  if (r.rama !== 'dev' || (r.devLocalAtrasado ?? 0) === 0) return null
+  // Con cambios locales el pull sirve si no tocan lo que llega; un estado viejo sin las listas no lo dice.
+  if (sinCommit > 0 && (r.archivosModificados === undefined || choquesDe(r).length > 0)) return null
   const tipos = new Set(asList(r.archivosQueRequierenAccion).map(a => a.tipo))
   const hayMigraciones = tipos.has('migracion') || asList(r.migracionesPendientesEnBd).length > 0
   // El script lo escribe como "cd <repo>; dotnet ef database update ..."; la terminal ya está en el repo.
@@ -45,6 +59,7 @@ function planTraerDev(r: RawRepo, sinCommit: number): PlanTraerDev | null {
     npm: tipos.has('paquetes-npm'),
     migraciones: hayMigraciones ? ef : null,
     configuracion: tipos.has('configuracion'),
+    cambiosLocales: sinCommit,
   }
 }
 
@@ -96,7 +111,7 @@ const archivo = (ruta: string) => ruta.split('/').pop() ?? ruta
 
 function detalleBd(r: RawRepo): string {
   if (r.bdLeida === undefined) return 'Este repo no tiene base de datos.'
-  if (!r.bdLeida) return `No se pudo leer el estado de la BD.${r.errorBd ? `\n${r.errorBd.slice(0, 300)}` : ''}`
+  if (!r.bdLeida) return `No se pudo leer el estado de la BD.${r.errorBd ? `\n${resumenErrorBd(r.errorBd)}` : ''}`
   const pendientes = asList(r.migracionesPendientesEnBd)
   if (pendientes.length === 0) return 'BD al día: todas las migraciones aplicadas.'
   return [
@@ -107,10 +122,29 @@ function detalleBd(r: RawRepo): string {
   ].join('\n')
 }
 
-function detalleCambios(n: number, rama: string): string {
-  return n === 0
-    ? `Sin cambios sin commit en ${rama}.`
-    : `${plural(n, 'archivo', 'archivos')} con cambios sin commit en ${rama}.`
+function detalleCambios(r: RawRepo, n: number, rama: string): string {
+  if (n === 0) return `Sin cambios sin commit en ${rama}.`
+  const lineas = [`${plural(n, 'archivo', 'archivos')} con cambios sin commit en ${rama}:`, ...lista(asList(r.archivosModificados))]
+  const chocan = choquesDe(r)
+  if (chocan.length) {
+    lineas.push('', 'Estos también cambian en dev, así que no se puede traer dev hasta que los commitees, guardes en stash o descartes:', ...lista(chocan))
+  } else if (rama === 'dev' && (r.devLocalAtrasado ?? 0) > 0) {
+    lineas.push('', 'No tocan lo que llega de dev: al traer dev se conservan.')
+  }
+  return lineas.join('\n')
+}
+
+/**
+ * La causa de que `dotnet ef` no pudiera iniciar la app, en vez de las últimas líneas del log: suele
+ * ser una variable o un secreto que la app exige al arrancar y que fuera de Docker no está.
+ */
+export function resumenErrorBd(error: string | undefined): string {
+  if (!error) return ''
+  const causa = error.match(/Error:\s*(.+?)(?:\s*\||$)/)?.[1]
+    ?? error.match(/(Unable to create[^|.]*)/)?.[1]
+    ?? error.split('|').map(s => s.trim()).find(Boolean)
+    ?? error
+  return `dotnet ef no pudo iniciar la app: ${causa.trim().slice(0, 240)}`
 }
 
 
@@ -151,7 +185,7 @@ export function parseSnapshot(json: string, actualizadoEn: number): RepoSnapshot
       atraso,
       pendientesBd: r.bdLeida === undefined ? null : r.bdLeida ? pendientes : null,
       detalle: {
-        sinCommit: detalleCambios(sinCommit, rama),
+        sinCommit: detalleCambios(r, sinCommit, rama),
         atraso: detalleAtraso(r, rama, atraso),
         bd: detalleBd(r),
       },

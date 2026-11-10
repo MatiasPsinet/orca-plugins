@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { normalizarRaiz, parseSnapshot } from './repos'
+import { normalizarRaiz, parseSnapshot, resumenErrorBd } from './repos'
 import type { RepoRow } from './protocol'
 
 const estado = (repos: unknown) => '﻿' + JSON.stringify({ repos })
@@ -15,7 +15,7 @@ const crmEnDev = (extra: object) => estado([{
 
 test('traer dev solo en dev, limpio y atrasado', () => {
   assert.deepEqual(parseSnapshot(crmEnDev({}), 1).filas[0].traerDev, {
-    restore: false, npm: false, migraciones: null, configuracion: false,
+    restore: false, npm: false, migraciones: null, configuracion: false, cambiosLocales: 0,
   })
   assert.equal(parseSnapshot(crmEnDev({ devLocalAtrasado: 0 }), 1).filas[0].traerDev, null)
   assert.equal(parseSnapshot(crmEnDev({ cambiosSinCommit: 1 }), 1).filas[0].traerDev, null)
@@ -31,7 +31,7 @@ test('el plan agrega restore, migraciones y avisa appsettings según lo que lleg
       { tipo: 'configuracion', archivo: 'presentation/appsettings.json' },
     ],
   }), 1).filas[0].traerDev
-  assert.deepEqual(plan, { restore: true, npm: false, migraciones: EF, configuracion: true })
+  assert.deepEqual(plan, { restore: true, npm: false, migraciones: EF, configuracion: true, cambiosLocales: 0 })
 })
 
 test('migraciones ya pendientes en la BD también se aplican al traer dev', () => {
@@ -56,7 +56,30 @@ test('frontend sin BD queda en null', () => {
   const s = parseSnapshot(estado({ repo: 'Angular-Frontend', fetchOk: true, rama: 'dev', cambiosSinCommit: 2, devLocalAtrasado: 3 }), 1)
   assert.deepEqual(sinDetalle(s.filas), [{ repo: 'Front', rama: 'dev', sinCommit: 2, atraso: 3, pendientesBd: null }])
   assert.equal(s.filas[0].detalle.bd, 'Este repo no tiene base de datos.')
-  assert.equal(s.filas[0].detalle.sinCommit, '2 archivos con cambios sin commit en dev.')
+  assert.ok(s.filas[0].detalle.sinCommit.startsWith('2 archivos con cambios sin commit en dev:'))
+  // Un estado viejo, sin la lista de archivos, no permite saber si chocan: no se ofrece traer dev.
+  assert.equal(s.filas[0].traerDev, null)
+})
+
+test('con cambios locales que no tocan lo que llega se puede traer dev; si chocan, no', () => {
+  const base = {
+    repo: 'Api-gateway', fetchOk: true, rama: 'dev', cambiosSinCommit: 1, devLocalAtrasado: 2,
+    archivosModificados: 'presentation/appsettings.Development.json',
+  }
+  const libre = parseSnapshot(estado([{ ...base, archivosEntrantes: ['application/Rutas.cs'] }]), 1).filas[0]
+  assert.equal(libre.traerDev?.cambiosLocales, 1)
+  assert.ok(libre.detalle.sinCommit.includes('al traer dev se conservan'))
+
+  const choca = parseSnapshot(estado([{ ...base, archivosEntrantes: ['Presentation/appsettings.Development.json'] }]), 1).filas[0]
+  assert.equal(choca.traerDev, null)
+  assert.ok(choca.detalle.sinCommit.includes('no se puede traer dev'))
+  assert.ok(choca.detalle.sinCommit.includes('• presentation/appsettings.Development.json'))
+})
+
+test('el error de dotnet ef muestra solo la causa', () => {
+  const log = 'An error occurred while accessing the Microsoft.Extensions.Hosting services. Continuing without the application service provider. Error: Falta la variable WebhookSecrets__CvProcessorKey: RRHH no puede validar el procesador de CV. | Unable to create a DbContext'
+  assert.equal(resumenErrorBd(log), 'dotnet ef no pudo iniciar la app: Falta la variable WebhookSecrets__CvProcessorKey: RRHH no puede validar el procesador de CV.')
+  assert.equal(resumenErrorBd("Unable to create a 'DbContext' of type 'X' | otra cosa"), "dotnet ef no pudo iniciar la app: Unable to create a 'DbContext' of type 'X'")
 })
 
 test('el hover del atraso en dev lista los commits y lo que requiere acción', () => {
@@ -113,7 +136,7 @@ test('errores de fetch y de BD aparecen como avisos', () => {
   assert.equal(s.filas[0].pendientesBd, null)
   assert.deepEqual(s.avisos, ['RRHH: no se pudo hacer fetch de origin/dev', 'RRHH: no se pudo leer el estado de la BD'])
   assert.ok(s.filas[0].detalle.atraso.startsWith('No se pudo hacer fetch'))
-  assert.equal(s.filas[0].detalle.bd, 'No se pudo leer el estado de la BD.\nconexión rechazada')
+  assert.equal(s.filas[0].detalle.bd, 'No se pudo leer el estado de la BD.\ndotnet ef no pudo iniciar la app: conexión rechazada')
 })
 
 test('la carpeta raíz acepta comillas, espacios y barra final', () => {

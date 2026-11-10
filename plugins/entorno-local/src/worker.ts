@@ -4,7 +4,7 @@ import { readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import './protocol'
 import type { Aviso, Configuracion, EstadoServicios, Lote, PlanTraerDev, RepoDetectado, ServiceResult, Trabajo } from './protocol'
-import { REPORTE_RELATIVO, carpetaRaiz, estadoPath, fijarRaiz, normalizarRaiz, parseSnapshot } from './repos'
+import { REPORTE_RELATIVO, carpetaRaiz, choques, estadoPath, fijarRaiz, normalizarRaiz, parseSnapshot } from './repos'
 import {
   FORMATO_INSPECT, conContenedor, conModo, contenedorDeRepo, detectar, guardarElegidos, leerContenedores, leerElegidos, visibles,
 } from './descubrir'
@@ -419,7 +419,17 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     try {
       const rama = await git(dir, ['branch', '--show-current'])
       if (rama !== 'dev') return { ok: false, texto: `${nombre} ahora está en ${rama}; no se trajo nada` }
-      if (await git(dir, ['status', '--porcelain'])) return { ok: false, texto: `${nombre} tiene cambios sin commit; no se trajo nada` }
+      // Sin trim: "porcelain" empieza con espacio en los modificados sin agregar ( M archivo).
+      const modificados = (await ejecutar('git', ['-C', dir, 'status', '--porcelain'], CLI_TIMEOUT_MS))
+        .split(/\r?\n/).filter(l => l.length > 3).map(l => l.slice(3).split(' -> ').pop()!.replace(/^"|"$/g, ''))
+      if (modificados.length) {
+        await git(dir, ['fetch', 'origin', 'dev', '--quiet']).catch(() => '')
+        const entrantes = (await git(dir, ['diff', '--name-only', 'dev...origin/dev'])).split(/\r?\n/).filter(Boolean)
+        const chocan = choques(modificados, entrantes)
+        if (chocan.length) {
+          return { ok: false, texto: `${nombre}: tus cambios en ${chocan.slice(0, 3).join(', ')}${chocan.length > 3 ? '…' : ''} chocan con dev; no se trajo nada` }
+        }
+      }
     } catch (error) {
       return { ok: false, texto: `${nombre}: no se pudo revisar git: ${mensaje(error)}` }
     }

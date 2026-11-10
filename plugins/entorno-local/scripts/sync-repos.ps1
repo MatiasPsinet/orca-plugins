@@ -59,7 +59,10 @@ foreach ($r in $lista) {
     git -C $p fetch origin dev --quiet 2>&1 | Out-Null
     $info.fetchOk = ($LASTEXITCODE -eq 0)
     $info.rama = (git -C $p branch --show-current)
-    $info.cambiosSinCommit = (Get-Lines (git -C $p status --porcelain)).Count
+    # "XY ruta" o "R  vieja -> nueva"; se guarda la ruta actual, relativa al repo como la da git diff.
+    $modificados = @(Get-Lines (git -C $p status --porcelain) | ForEach-Object { ($_.Substring(3) -split ' -> ')[-1].Trim('"') })
+    $info.cambiosSinCommit = $modificados.Count
+    $info.archivosModificados = $modificados
 
     # Un repo sin rama dev (otra convención, o recién creado) solo informa rama y cambios.
     git -C $p rev-parse --verify --quiet origin/dev 2>$null | Out-Null
@@ -73,6 +76,8 @@ foreach ($r in $lista) {
     $info.commitsNuevos = Get-Lines (git -C $p log --format='%h|%ad|%an|%s' --date=short -n 60 dev..origin/dev 2>$null)
 
     $incoming = Get-Lines (git -C $p diff --name-only dev...origin/dev 2>$null)
+    # Todo lo que trae el pull: si choca con algo modificado en local, el panel no ofrece traer dev.
+    $info.archivosEntrantes = @($incoming)
     $info.archivosQueRequierenAccion = @($incoming | ForEach-Object {
             $k = Get-Kind $_
             if ($k) { [ordered]@{ tipo = $k; archivo = $_ } }

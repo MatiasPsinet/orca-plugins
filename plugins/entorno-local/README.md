@@ -44,7 +44,7 @@ Para decidir el modo lo vuelve a preguntar al cargar y justo antes de reiniciar 
 
 **Repos.** Por repo: archivos con cambios sin commit, atraso respecto de `origin/dev` y migraciones pendientes en tu BD. Al pasar el mouse por cada valor se ve el detalle: los commits que llegaron, los archivos que piden algo después del pull, los conflictos que tendría tu rama, las migraciones pendientes y el comando para aplicarlas.
 
-**Traer dev.** Aparece en los repos que están en `dev`, sin cambios y atrasados. Vuelve a revisar con git que sigan así y corre en la terminal del servicio, todo encadenado con `&&` para que si un paso falla el servicio no se relance encima:
+**Traer dev.** Aparece en los repos que están en `dev` y atrasados. Si tienes cambios sin commit, aparece igual mientras ninguno toque un archivo que también cambia en dev: el pull los conserva. Si alguno choca, no aparece y el detalle de «Mod» dice cuáles son, para que los commitees, los guardes en stash o los descartes. Al presionarlo vuelve a revisar todo eso con git y corre en la terminal del servicio, encadenado con `&&` para que si un paso falla el servicio no se relance encima:
 
 - Local: `git pull --ff-only origin dev`, `dotnet restore` o `npm install` si cambiaron paquetes, `dotnet ef database update` si hay migraciones, y el servicio de nuevo.
 - Docker: `git pull --ff-only origin dev`; si hay migraciones, `docker compose stop <servicio>` y `dotnet ef database update` desde tu equipo contra la BD del contenedor; y `docker compose up -d --build --no-deps <servicio>` para levantarlo con la imagen reconstruida.

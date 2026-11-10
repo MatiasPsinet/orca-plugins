@@ -6,6 +6,8 @@ export type PlanTraerDev = {
   migraciones: string | null
   /** Llegaron cambios de appsettings: no se corre nada, pero se avisa. */
   configuracion: boolean
+  /** Archivos modificados en local que no chocan con lo que llega; el pull los conserva. */
+  cambiosLocales: number
 }
 
 export type RepoRow = {
