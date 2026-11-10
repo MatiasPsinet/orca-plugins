@@ -1,5 +1,5 @@
 import {
-  Badge, Button, Callout, Checkbox, Collapsible, EmptyState, IconButton, Progress, Row, Separator, Stack, Text, Spinner,
+  Badge, Button, Callout, Checkbox, CodeView, Collapsible, EmptyState, IconButton, Progress, Row, Separator, Stack, Text, Spinner,
   atom, plugin, read, set, update,
 } from 'orca'
 import type {
@@ -30,6 +30,54 @@ const rechazo = atom<string | null>(null)
 const config = atom<Configuracion | null>(null)
 const borrador = atom<string[]>([])
 const guardandoConfig = atom(false)
+
+/** El diagnóstico abierto: de qué servicio, el texto, o que todavía se está armando. */
+const diagnostico = atom<{ name: string; lineas: string[] | null; copiado: boolean } | null>(null)
+
+async function verDiagnostico(name: string) {
+  set(diagnostico, { name, lineas: null, copiado: false })
+  try {
+    const { lineas } = await plugin.request('servicio.diagnostico', { name }, { timeoutMs: 60_000 })
+    set(diagnostico, { name, lineas, copiado: false })
+  } catch {
+    set(diagnostico, { name, lineas: [`${name}: no se pudo armar el diagnóstico.`], copiado: false })
+  }
+}
+
+async function copiarDiagnostico(name: string, lineas: string[]) {
+  try {
+    await plugin.request('diagnostico.copiar', { texto: lineas.join('\n') })
+    set(diagnostico, { name, lineas, copiado: true })
+  } catch {
+    set(rechazo, 'No se pudo copiar; selecciona el texto y cópialo a mano.')
+  }
+}
+
+function Diagnostico() {
+  const d = read(diagnostico)
+  if (!d) return null
+  return (
+    <Callout tone="neutral" title={`${d.name}: cómo lo detecté`}>
+      <Stack gap="sm">
+        {d.lineas
+          ? <CodeView code={d.lineas.slice(2).join('\n')} label={`Diagnóstico de ${d.name}`} wrap maxHeight="md" />
+          : <Spinner label="Revisando" />}
+        <Row gap="xs" justify="end">
+          <Button size="sm" variant="ghost" onPress={() => set(diagnostico, null)}>Cerrar</Button>
+          <Button
+            size="sm"
+            variant="solid"
+            icon="copy"
+            disabled={!d.lineas}
+            onPress={() => copiarDiagnostico(d.name, d.lineas!)}
+          >
+            {d.copiado ? 'Copiado' : 'Copiar diagnóstico'}
+          </Button>
+        </Row>
+      </Stack>
+    </Callout>
+  )
+}
 
 /** null hasta la primera respuesta del worker, para no avisar "sin configurar" antes de saberlo. */
 let raizVista: string | null = null
@@ -334,22 +382,33 @@ function Servicios() {
               </Badge>
               <Text size="sm">{r.name}</Text>
             </Row>
-            <IconButton
-              icon="refresh"
-              label={`Relanzar ${r.name}`}
-              tooltip={trabajo?.tipo === 'traerDev'
-                ? `${r.name} está trayendo dev; espera a que termine`
-                : trabajo ? `${r.name} se está relanzando`
-                  : `${r.up ? 'Reiniciar' : 'Levantar'} ${r.name} en su terminal\n/health: ${r.detail}`}
-              size="sm"
-              variant="ghost"
-              tone={r.up ? 'neutral' : 'danger'}
-              disabled={trabajo !== undefined}
-              onPress={() => relanzar(r.name)}
-            />
+            <Row gap="xs" align="center">
+              <IconButton
+                icon="info"
+                label={`Cómo se detectó ${r.name}`}
+                tooltip="Cómo lo detecté y qué haría"
+                size="sm"
+                variant="ghost"
+                onPress={() => verDiagnostico(r.name)}
+              />
+              <IconButton
+                icon="refresh"
+                label={`Relanzar ${r.name}`}
+                tooltip={trabajo?.tipo === 'traerDev'
+                  ? `${r.name} está trayendo dev; espera a que termine`
+                  : trabajo ? `${r.name} se está relanzando`
+                    : `${r.up ? 'Reiniciar' : 'Levantar'} ${r.name} en su terminal\n/health: ${r.detail}`}
+                size="sm"
+                variant="ghost"
+                tone={r.up ? 'neutral' : 'danger'}
+                disabled={trabajo !== undefined}
+                onPress={() => relanzar(r.name)}
+              />
+            </Row>
           </Row>
         )
       })}
+      <Diagnostico />
       <AvisoCallout aviso={e.avisoServicios} />
     </Stack>
   )

@@ -91,6 +91,9 @@ declare module 'orca' {
   interface PluginRequests {
     'servicios.get': { input: Record<string, never>; output: EstadoServicios }
     'servicio.relanzar': { input: { name: string }; output: Inicio }
+    /** Qué detectó y qué haría el plugin con un servicio, sin correr nada. */
+    'servicio.diagnostico': { input: { name: string }; output: { lineas: string[] } }
+    'diagnostico.copiar': { input: { texto: string }; output: { copiado: boolean } }
     'repos.traer': { input: { carpetas: string[] }; output: Inicio }
     'repos.get': { input: Record<string, never>; output: RepoSnapshot | null }
     /** Vuelve a recorrer la carpeta raíz; lo usa la vista "Elegir repos". */

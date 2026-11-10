@@ -10,6 +10,7 @@ import {
   visibles,
 } from './descubrir'
 import type { Contenedor } from './descubrir'
+import { armarDiagnostico } from './diagnostico'
 import {
   carpeta, comandoArranque, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
   tituloTerminal,
@@ -410,16 +411,24 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return handle
   }
 
+  /** La terminal donde correr el servicio y cómo se encontró; null si habría que crear una. */
+  const ubicarTerminal = async (service: Service) => {
+    const { terminals } = await orcaCli(['terminal', 'list']) as { terminals: (TerminalListada & { title?: string })[] }
+    const titulo = (handle: string) => terminals.find(t => t.handle === handle)?.title ?? handle
+    const delRepo = terminalDelRepo(terminals, service)
+    if (delRepo) return { handle: delRepo, via: 'workspace' as const, titulo: titulo(delRepo) }
+    const prestada = terminalesPrestadas.get(service.repo)
+    if (prestada && terminals.some(t => t.handle === prestada)) return { handle: prestada, via: 'anterior' as const, titulo: titulo(prestada) }
+    const abierta = await buscarTerminalAbierta(terminals, service)
+    return abierta ? { handle: abierta, via: 'contenido' as const, titulo: titulo(abierta) } : null
+  }
+
   /** Corta lo que corre en la terminal del servicio y lanza `comando` ahí, a la vista. */
   const correrEnTerminal = async (service: Service, comandoBase: string, timeoutMs: number) => {
     const id = Date.now().toString(36)
     const comando = comandoBase + marcaFin(id)
     const titulo = tituloTerminal(service)
-    const { terminals } = await orcaCli(['terminal', 'list']) as { terminals: TerminalListada[] }
-    const prestada = terminalesPrestadas.get(service.repo)
-    let handle = terminalDelRepo(terminals, service)
-      ?? (prestada && terminals.some(t => t.handle === prestada) ? prestada : null)
-      ?? await buscarTerminalAbierta(terminals, service)
+    let handle = (await ubicarTerminal(service))?.handle ?? null
 
     let nota: string | null = null
     if (!handle) {
@@ -517,6 +526,60 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   }
 
   orca.commands.register('entorno.verificar', () => refresh())
+
+  /** Lo mismo que el plugin usaría al actuar, pero solo para mostrarlo: no corre nada en las terminales. */
+  orca.panels.handle('servicio.diagnostico', async ({ name }) => {
+    await raizLista
+    const service = servicioPorNombre(name)
+    const repo = mostrados.find(r => r.carpeta === service?.repo)
+    if (!service || !repo || !repo.tipo) return { lineas: [`${name}: no es un servicio elegido.`] }
+
+    const original = await detectar(repo.carpeta, archivosDe(carpetaRaiz()))
+    const c = contenedorDeRepo(repo, await leerDocker())
+    const localResponde = !!(c && !c.corriendo && repo.local)
+      && (await checkService({ name, url: `http://localhost:${repo.local}${repo.tipo === 'dotnet' ? '/health' : '/'}` }, fetcher)).up
+    const health = await checkService(service, fetcher)
+    const terminal = await ubicarTerminal(service).catch(() => null)
+
+    const normal = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    const { workspaces } = await orca.host.call('workspace.list', {}).catch(() => ({ workspaces: [] as { path: string; name: string }[] }))
+    const repoEnOrca = workspaces.some(w => normal(w.path) === normal(carpeta(service)))
+    const deLaRaiz = workspaces.find(w => normal(w.path) === normal(carpetaRaiz()))
+
+    const fila = (await leerSnapshot(carpetasMostradas()))?.filas.find(f => f.carpeta === repo.carpeta)
+    const porQueNo = !fila ? 'sin datos del repo; presiona Actualizar'
+      : fila.rama !== 'dev' ? `está en la rama ${fila.rama}`
+        : fila.atraso === 0 ? 'ya está al día con dev'
+          : 'tienes cambios locales que chocan con dev (ver «Mod»)'
+
+    const lineas = armarDiagnostico({
+      nombre: name,
+      carpeta: carpeta(service),
+      tipo: repo.tipo,
+      local: repo.local,
+      composeRepo: original?.docker ? { servicio: original.docker.servicio, puerto: original.docker.puerto } : null,
+      contenedor: c,
+      localResponde,
+      modo: service.modo,
+      puerto: service.port,
+      url: service.url,
+      health: health.up ? 'responde' : health.detail,
+      terminal: terminal ? { via: terminal.via, titulo: terminal.titulo } : null,
+      repoEnOrca,
+      workspaceRespaldo: deLaRaiz ? `el workspace «${deLaRaiz.name}»` : 'el workspace activo',
+      procesoEnPuerto: !terminal && service.modo === 'local' ? await procesoEnPuerto(service.port) : null,
+      reiniciar: comandoArranque(service),
+      traerDev: fila?.traerDev ? comandoTraerDev(service, fila.traerDev) : null,
+      porQueNoTraerDev: fila?.traerDev ? null : porQueNo,
+    })
+    return { lineas }
+  })
+
+  orca.panels.handle('diagnostico.copiar', async ({ texto }) => {
+    // El panel no tiene portapapeles; Set-Clipboard recibe el texto como argumento, sin pasar por el shell.
+    await ejecutar('pwsh', ['-NoProfile', '-Command', '& { Set-Clipboard -Value $args[0] }', texto], CLI_TIMEOUT_MS)
+    return { copiado: true }
+  })
 
   orca.panels.handle('servicios.get', async () => {
     await raizLista
