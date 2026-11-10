@@ -41,7 +41,7 @@ Para decidir el modo lo vuelve a preguntar al cargar y justo antes de reiniciar 
 
 **Barra de estado.** «Servicios N/M» en verde o en rojo con los caídos; cada 30 segundos revisa los servicios elegidos y avisa con una notificación si uno que estaba arriba se cae.
 
-**Servicios.** Estado de cada uno y un botón para reiniciarlo en la terminal de su repo. Si el repo no tiene terminal, la crea con el nombre del servicio y su puerto.
+**Servicios.** Estado de cada uno y un botón para reiniciarlo en la terminal de su repo. Para encontrarla busca, en orden: la terminal del workspace del repo, la que el plugin ya usó para ese repo, y cualquier terminal abierta (que no sea de un agente) donde el servicio anunció su puerto (`Now listening on: …:5103`, `Local: http://localhost:4200/`) o cuyo prompt está en la carpeta del repo. Si no encuentra ninguna, crea una con el nombre del servicio y su puerto; y si el servicio igual estaba corriendo en local en una terminal que no reconoció, detiene ese proceso antes de levantarlo, para que no quede dos veces ni choque por el puerto (te lo dice en el aviso). Nunca detiene procesos de Docker.
 
 - Local: corta lo que corre con Ctrl+C, espera el prompt y vuelve a lanzar el servicio. Los backends arrancan con los logs de ASP.NET Core, EF Core y HttpClient en Warning (variables de esa sesión, sin tocar `appsettings`).
 - Docker: `docker compose -p <proyecto> -f <compose> up -d --force-recreate --no-deps <servicio>`, con el proyecto y el compose del contenedor; recrea solo la app sin tocar la base ni los demás contenedores.

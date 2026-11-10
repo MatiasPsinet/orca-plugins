@@ -3,7 +3,8 @@ import { fijarRaiz } from './repos'
 import { conModo } from './descubrir'
 import type { RepoDetectado } from './protocol'
 import {
-  carpeta, comandoArranque, comandoTraerDev, enPrompt, leerMarca, marcaFin, servicioDe, terminalDelRepo, tituloTerminal,
+  carpeta, comandoArranque, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
+  tituloTerminal,
   ultimoError,
 } from './servicios'
 
@@ -107,4 +108,22 @@ test('toma la última línea con error para explicar por qué no levantó', () =
     'PS C:\\Users\\usuario\\Dev\\Module-CRM> ',
   ]), 'error CS1002: ; expected')
   assert.equal(ultimoError(['Now listening on: http://localhost:5103']), null)
+})
+
+test('reconoce la terminal donde el dev ya levantó el servicio', () => {
+  const ng = ['Application bundle generation complete.', '  ➜  Local:   http://localhost:4200/', '  ➜  press h + enter to show help']
+  assert.ok(esTerminalDelServicio(ng, front))
+  assert.ok(esTerminalDelServicio(['info: Microsoft.Hosting.Lifetime[14]', '      Now listening on: http://localhost:5103'], crm))
+  // Libre, con el prompt en la carpeta del repo.
+  assert.ok(esTerminalDelServicio(['PS C:\\Users\\usuario\\Dev\\Angular-Frontend> '], front))
+})
+
+test('no confunde la terminal de otro servicio que solo menciona el puerto', () => {
+  const gateway = [
+    '      Now listening on: http://0.0.0.0:5177',
+    'info: Yarp.ReverseProxy[9] Proxying to http://localhost:5103/api/oportunidades',
+  ]
+  assert.ok(!esTerminalDelServicio(gateway, crm))
+  assert.ok(!esTerminalDelServicio(['PS C:\\Users\\usuario\\Dev\\Angular-Frontend\\src> '], front))
+  assert.ok(!esTerminalDelServicio(['PS C:\\Users\\usuario\\Dev> '], front))
 })

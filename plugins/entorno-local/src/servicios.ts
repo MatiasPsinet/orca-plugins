@@ -95,7 +95,20 @@ export const carpeta = (s: Service) => `${carpetaRaiz()}\\${s.repo}`
 
 const normalizar = (ruta: string) => ruta.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
-export type TerminalListada = { handle: string; worktreePath?: string }
+export type TerminalListada = { handle: string; worktreePath?: string; agentIdentity?: string }
+
+const escapar = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/**
+ * Si estas líneas son de la terminal donde corre (o corrió) el servicio: la línea con que anuncia en
+ * qué puerto escucha ("Now listening on: …:5103", "Local: http://localhost:4200/") o un prompt en la
+ * carpeta del repo. No sirve cualquier mención del puerto: el log del gateway nombra a los demás.
+ */
+export function esTerminalDelServicio(lineas: string[], service: Service): boolean {
+  const anuncia = new RegExp(`(Now listening on|Local):\\s*https?://[^\\s/]+:${service.port}\\b`, 'i')
+  const prompt = new RegExp(`^PS ${escapar(carpeta(service))}\\\\?>`, 'i')
+  return lineas.some(l => anuncia.test(l) || prompt.test(l.trim()))
+}
 
 export function terminalDelRepo(terminales: TerminalListada[], service: Service): string | null {
   const objetivo = normalizar(carpeta(service))

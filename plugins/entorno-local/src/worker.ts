@@ -11,7 +11,8 @@ import {
 } from './descubrir'
 import type { Contenedor } from './descubrir'
 import {
-  carpeta, comandoArranque, comandoTraerDev, enPrompt, leerMarca, marcaFin, servicioDe, terminalDelRepo, tituloTerminal,
+  carpeta, comandoArranque, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
+  tituloTerminal,
   ultimoError,
 } from './servicios'
 import type { Service, TerminalListada } from './servicios'
@@ -355,6 +356,45 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return 'active'
   }
 
+  /**
+   * La terminal donde el dev ya levantó el servicio a mano, en cualquier workspace: sin esto se abre
+   * otra y el servicio queda corriendo dos veces (o choca por el puerto). Se descartan las de agentes
+   * y las que pertenecen al workspace de otro repo.
+   */
+  const buscarTerminalAbierta = async (terminals: TerminalListada[], service: Service): Promise<string | null> => {
+    const deOtroRepo = (t: TerminalListada) => !!t.worktreePath && mostrados.some(r => {
+      const otro = servicios.find(s => s.repo === r.carpeta)
+      return r.carpeta !== service.repo && otro && terminalDelRepo([t], otro) !== null
+    })
+    const candidatas = terminals.filter(t => !t.agentIdentity && !deOtroRepo(t))
+    for (const t of candidatas) {
+      try {
+        const leido = await orcaCli(['terminal', 'read', '--terminal', t.handle, '--limit', '800'])
+        if (esTerminalDelServicio(leido.terminal?.tail ?? [], service)) {
+          terminalesPrestadas.set(service.repo, t.handle)
+          return t.handle
+        }
+      } catch {
+        // Una terminal que no se puede leer no es candidata.
+      }
+    }
+    return null
+  }
+
+  /**
+   * El proceso local (no de Docker) que escucha en el puerto del servicio. Sirve cuando el dev lo
+   * levantó en una terminal que no se pudo reconocer: hay que detenerlo antes de levantarlo en otra.
+   */
+  const procesoEnPuerto = async (puerto: number): Promise<{ pid: number; nombre: string } | null> => {
+    try {
+      const { ports } = await orcaCli(['ports', '--all']) as { ports: { port: number; pid?: number; processName?: string; kind?: string }[] }
+      const p = ports.find(x => x.port === puerto && x.pid && x.kind !== 'container' && !/docker|wslrelay|vpnkit/i.test(x.processName ?? ''))
+      return p ? { pid: p.pid!, nombre: p.processName ?? 'proceso' } : null
+    } catch {
+      return null
+    }
+  }
+
   const crearTerminal = async (service: Service, titulo: string, comando: string): Promise<string | null> => {
     try {
       const creada = await orcaCli(['terminal', 'create', '--worktree', `path:${carpeta(service)}`, '--title', titulo, '--command', comando])
@@ -379,8 +419,16 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     const prestada = terminalesPrestadas.get(service.repo)
     let handle = terminalDelRepo(terminals, service)
       ?? (prestada && terminals.some(t => t.handle === prestada) ? prestada : null)
+      ?? await buscarTerminalAbierta(terminals, service)
 
+    let nota: string | null = null
     if (!handle) {
+      // Corre en una terminal que no se reconoció: se detiene para no dejarlo dos veces ni chocar por el puerto.
+      const previo = service.modo === 'local' ? await procesoEnPuerto(service.port) : null
+      if (previo) {
+        await ejecutar('taskkill', ['/PID', String(previo.pid), '/T', '/F'], CLI_TIMEOUT_MS).catch(() => '')
+        nota = `Estaba corriendo en otra terminal (${previo.nombre}); lo detuve ahí y lo levanté en «${titulo}».`
+      }
       handle = await crearTerminal(service, titulo, comando)
     } else {
       // Ctrl+C sin Enter se escribe tal cual en la terminal.
@@ -389,7 +437,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       await orcaCli(['terminal', 'rename', '--terminal', handle, '--title', titulo])
       await orcaCli(['terminal', 'send', '--terminal', handle, '--text', comando, '--enter'])
     }
-    return esperarArriba(service, handle, id, timeoutMs)
+    return { ...(await esperarArriba(service, handle, id, timeoutMs)), nota }
   }
 
   /** Marca el servicio como ocupado (sin aviso de caída) mientras corre `tarea`. */
@@ -458,13 +506,14 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       try {
         return await correrEnTerminal(service, comandoTraerDev(service, plan), TRAER_DEV_TIMEOUT_MS)
       } catch (error) {
-        return { up: false, error: mensaje(error) }
+        return { up: false, error: mensaje(error), nota: null }
       }
     })
     const avisoConfig = plan.configuracion ? ' Cambió algún appsettings: revisa si necesitas ajustar el tuyo.' : ''
+    const nota = r.nota ? ` ${r.nota}` : ''
     return r.up
-      ? { ok: true, texto: `${service.name} al día con dev y arriba.${avisoConfig}` }
-      : { ok: false, texto: `${service.name}: ${r.error}` }
+      ? { ok: true, texto: `${service.name} al día con dev y arriba.${avisoConfig}${nota}` }
+      : { ok: false, texto: `${service.name}: ${r.error}${nota}` }
   }
 
   orca.commands.register('entorno.verificar', () => refresh())
@@ -486,9 +535,10 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       try {
         const actual = (await servicioActual(service.repo)) ?? service
         const r = await correrEnTerminal(actual, comandoArranque(actual), ARRANQUE_TIMEOUT_MS)
+        const extra = r.nota ? [r.nota] : []
         avisoServicios = r.up
-          ? { tone: 'success', lineas: [`${name} quedó arriba.`] }
-          : { tone: 'danger', lineas: [`${name}: ${r.error ?? 'no levantó'}`] }
+          ? { tone: 'success', lineas: [`${name} quedó arriba.`, ...extra] }
+          : { tone: 'danger', lineas: [`${name}: ${r.error ?? 'no levantó'}`, ...extra] }
       } catch (error) {
         avisoServicios = { tone: 'danger', lineas: [`${name}: ${mensaje(error)}`] }
       }
