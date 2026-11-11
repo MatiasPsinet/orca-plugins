@@ -127,3 +127,10 @@ test('no confunde la terminal de otro servicio que solo menciona el puerto', () 
   assert.ok(!esTerminalDelServicio(['PS C:\\Users\\usuario\\Dev\\Angular-Frontend\\src> '], front))
   assert.ok(!esTerminalDelServicio(['PS C:\\Users\\usuario\\Dev> '], front))
 })
+
+test('la ruta de health y el comando fijados reemplazan los detectados', () => {
+  const s = servicioDe(repoCrm, { health: '/healthz', arranque: 'dotnet watch --project presentation' })!
+  assert.equal(s.url, 'http://localhost:5103/healthz')
+  assert.ok(comandoArranque(s).endsWith('; dotnet watch --project presentation'))
+  assert.equal(servicioDe(repoCrm, {})!.url, 'http://localhost:5103/health')
+})

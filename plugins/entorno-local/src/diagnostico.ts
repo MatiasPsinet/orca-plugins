@@ -23,7 +23,11 @@ export type Observacion = {
   reiniciar: string
   traerDev: string | null
   porQueNoTraerDev: string | null
+  /** Qué valores vienen de «Configurar» y no de la detección. */
+  fijados: ('modo' | 'puerto' | 'health' | 'arranque')[]
 }
+
+const NOMBRE_FIJADO = { modo: 'modo', puerto: 'puerto', health: 'ruta de health', arranque: 'comando de arranque' }
 
 const ANCHO = 11
 const fila = (clave: string, valor: string) => `${clave.padEnd(ANCHO)} ${valor}`
@@ -32,6 +36,9 @@ const sigue = (valor: string) => `${' '.repeat(ANCHO)} ${valor}`
 /** El texto que se muestra y se copia: corto, una idea por línea, para pegarlo en un chat. */
 export function armarDiagnostico(o: Observacion): string[] {
   const lineas = [`${o.nombre}: cómo lo detecté`, '', fila('Repo', o.carpeta)]
+  if (o.fijados.length) {
+    lineas.push(fila('Ajustes', `fijado a mano: ${o.fijados.map(f => NOMBRE_FIJADO[f]).join(', ')} (Configurar)`))
+  }
 
   const fuentes = [
     o.local !== null ? (o.tipo === 'angular' ? `angular.json (:${o.local})` : `launchSettings.json (:${o.local})`) : null,
@@ -41,7 +48,8 @@ export function armarDiagnostico(o: Observacion): string[] {
   lineas.push(fila('Tipo', `${o.tipo === 'dotnet' ? '.NET' : 'Angular'}, por ${fuentes.join(' + ')}`))
   if (o.tipo === 'dotnet' && o.local === null) lineas.push(sigue('(sin launchSettings.json: está en el .gitignore)'))
 
-  const porQue = !o.contenedor
+  const porQue = o.fijados.includes('modo') ? 'fijado a mano en Configurar'
+    : !o.contenedor
     ? o.modo === 'local' ? 'no hay contenedor de este servicio' : 'no hay contenedor ni launchSettings.json; usa el compose del repo'
     : o.contenedor.corriendo ? `el contenedor "${o.contenedor.servicio}" está corriendo`
       : o.modo === 'local' ? `el contenedor está detenido y el servicio responde en :${o.local}`

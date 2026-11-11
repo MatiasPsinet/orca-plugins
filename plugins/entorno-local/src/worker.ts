@@ -6,10 +6,10 @@ import './protocol'
 import type { Aviso, Configuracion, EstadoServicios, Lote, PlanTraerDev, RepoDetectado, ServiceResult, Trabajo } from './protocol'
 import { REPORTE_RELATIVO, carpetaRaiz, choques, estadoPath, fijarRaiz, normalizarRaiz, parseSnapshot } from './repos'
 import {
-  FORMATO_INSPECT, conContenedor, conModo, contenedorDeRepo, detectar, elegirModo, guardarElegidos, leerContenedores, leerElegidos,
-  visibles,
+  FORMATO_INSPECT, aplicarAjuste, conContenedor, conModo, contenedorDeRepo, detectar, elegirModo, guardarElegidos, leerAjustes,
+  leerContenedores, leerElegidos, limpiarAjuste, visibles,
 } from './descubrir'
-import type { Contenedor } from './descubrir'
+import type { AjusteServicio, Contenedor } from './descubrir'
 import { armarDiagnostico } from './diagnostico'
 import {
   carpeta, comandoArranque, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
@@ -164,6 +164,8 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   let detectados: RepoDetectado[] = []
   let mostrados: RepoDetectado[] = []
   let servicios: Service[] = []
+  /** Lo fijado a mano por carpeta de repo, desde «Configurar» en el panel. */
+  let ajustesServicio: Record<string, AjusteServicio> = {}
   const carpetasMostradas = () => mostrados.map(r => r.carpeta)
   const servicioPorNombre = (name: string) => servicios.find(s => s.name === name)
 
@@ -232,8 +234,12 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     }
   }
 
+  /** Lo detectado, con lo que el dev fijó a mano encima. */
+  const conModoReal = async (r: RepoDetectado, contenedores: Contenedor[]): Promise<RepoDetectado> =>
+    aplicarAjuste(await conModoDetectado(r, contenedores), ajustesServicio[r.carpeta])
+
   /** Las reglas están en `elegirModo`; aquí solo se junta lo observado. */
-  const conModoReal = async (r: RepoDetectado, contenedores: Contenedor[]): Promise<RepoDetectado> => {
+  const conModoDetectado = async (r: RepoDetectado, contenedores: Contenedor[]): Promise<RepoDetectado> => {
     const c = contenedorDeRepo(r, contenedores)
     const conDocker = c && r.tipo ? conContenedor(r, c) : r
     if (!conDocker.docker) return conDocker
@@ -260,7 +266,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   }
 
   const armarServicios = () => {
-    servicios = mostrados.map(servicioDe).filter((s): s is Service => s !== null)
+    servicios = mostrados.map(r => servicioDe(r, ajustesServicio[r.carpeta])).filter((s): s is Service => s !== null)
   }
 
   /** Antes de actuar se vuelve a preguntar el modo: pudo pasar de Docker a dotnet run o al revés. */
@@ -280,6 +286,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   const cargarRaiz = async () => {
     const ajustes = await orca.settings.get().catch(() => ({} as Record<string, unknown>))
     const valor = normalizarRaiz(ajustes.carpetaRaiz)
+    ajustesServicio = leerAjustes(ajustes.ajustesServicio)
     problemaRaiz = null
     detectados = valor ? await descubrir(valor) : []
     if (valor && detectados.length === 0) {
@@ -571,8 +578,41 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       reiniciar: comandoArranque(service),
       traerDev: fila?.traerDev ? comandoTraerDev(service, fila.traerDev) : null,
       porQueNoTraerDev: fila?.traerDev ? null : porQueNo,
+      fijados: Object.keys(ajustesServicio[repo.carpeta] ?? {}) as ('modo' | 'puerto' | 'health' | 'arranque')[],
     })
     return { lineas }
+  })
+
+  /** Lo detectado sin ajustes, para mostrarlo como valor por defecto en «Configurar». */
+  const detectadoSinAjuste = async (carpetaRepo: string) => {
+    const original = await detectar(carpetaRepo, archivosDe(carpetaRaiz()))
+    if (!original?.tipo) return null
+    const repo = await conModoDetectado(original, await leerDocker())
+    const s = servicioDe(repo)
+    return s ? { modo: s.modo, puerto: s.port, health: new URL(s.url).pathname, arranque: s.run } : null
+  }
+
+  orca.panels.handle('ajuste.get', async ({ name }) => {
+    await raizLista
+    const service = servicioPorNombre(name)
+    if (!service) return null
+    return {
+      carpeta: service.repo,
+      ajuste: ajustesServicio[service.repo] ?? {},
+      detectado: await detectadoSinAjuste(service.repo),
+      tieneDocker: !!mostrados.find(r => r.carpeta === service.repo)?.docker,
+    }
+  })
+
+  orca.panels.handle('ajuste.guardar', async ({ carpeta: repo, ajuste }) => {
+    await raizLista
+    const limpio = ajuste ? limpiarAjuste(ajuste) : null
+    const nuevos = { ...ajustesServicio }
+    if (limpio) nuevos[repo] = limpio
+    else delete nuevos[repo]
+    await orca.settings.set('ajustesServicio', Object.keys(nuevos).length ? JSON.stringify(nuevos) : '')
+    await cargarRaiz()
+    return { guardado: limpio }
   })
 
   orca.panels.handle('diagnostico.copiar', async ({ texto }) => {

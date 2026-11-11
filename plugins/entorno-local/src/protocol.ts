@@ -56,6 +56,21 @@ export type Configuracion = {
   detectados: (RepoDetectado & { elegido: boolean })[]
 }
 
+/** Mismo tipo que en descubrir.ts; se repite aquí para no importar código del worker en el panel. */
+export type AjusteServicio = {
+  modo?: 'local' | 'docker'
+  puerto?: number
+  health?: string
+  arranque?: string
+}
+
+export type EstadoAjuste = {
+  carpeta: string
+  ajuste: AjusteServicio
+  detectado: { modo: 'local' | 'docker'; puerto: number; health: string; arranque: string } | null
+  tieneDocker: boolean
+}
+
 /** Un servicio que el worker está reiniciando o al que le está trayendo dev. */
 export type Trabajo = { servicio: string; tipo: 'relanzar' | 'traerDev' }
 
@@ -94,6 +109,10 @@ declare module 'orca' {
     /** Qué detectó y qué haría el plugin con un servicio, sin correr nada. */
     'servicio.diagnostico': { input: { name: string }; output: { lineas: string[] } }
     'diagnostico.copiar': { input: { texto: string }; output: { copiado: boolean } }
+    /** Lo fijado a mano para un servicio y lo que se detecta sin eso. */
+    'ajuste.get': { input: { name: string }; output: EstadoAjuste | null }
+    /** `ajuste` null (o todo vacío) vuelve el servicio a automático. */
+    'ajuste.guardar': { input: { carpeta: string; ajuste: AjusteServicio | null }; output: { guardado: AjusteServicio | null } }
     'repos.traer': { input: { carpetas: string[] }; output: Inicio }
     'repos.get': { input: Record<string, never>; output: RepoSnapshot | null }
     /** Vuelve a recorrer la carpeta raíz; lo usa la vista "Elegir repos". */

@@ -1,5 +1,6 @@
 import { carpetaRaiz } from './repos'
 import type { PlanTraerDev, RepoDetectado } from './protocol'
+import type { AjusteServicio } from './descubrir'
 
 export type Service = {
   name: string
@@ -35,23 +36,24 @@ const LOGS_SILENCIOSOS = [
 ].map(par => `Set-Item Env:Logging__LogLevel__${par}`).join('; ')
 
 /** Un repo detectado que se puede levantar; null si es solo repo. */
-export function servicioDe(r: RepoDetectado): Service | null {
+/** Un repo detectado que se puede levantar; null si es solo repo. El ajuste cambia health y arranque. */
+export function servicioDe(r: RepoDetectado, ajuste?: AjusteServicio): Service | null {
   if (!r.tipo || !r.puerto || !r.modo) return null
+  const ruta = ajuste?.health ?? (r.tipo === 'dotnet' ? '/health' : '/')
   const base = {
     name: r.nombre,
     repo: r.carpeta,
     port: r.puerto,
-    url: r.tipo === 'dotnet' ? `http://localhost:${r.puerto}/health` : `http://localhost:${r.puerto}/`,
+    url: `http://localhost:${r.puerto}${ruta}`,
     compose: r.docker ? { cli: cliCompose(r.docker), servicio: r.docker.servicio } : null,
   }
-  if (r.modo === 'docker' && base.compose) {
+  const servicio: Service = r.modo === 'docker' && base.compose
     // --no-deps: reiniciar la app no toca la base ni los demás contenedores del compose.
-    const { cli, servicio } = base.compose
-    return { ...base, modo: 'docker', entorno: null, run: `${cli} up -d --force-recreate --no-deps ${servicio}` }
-  }
-  return r.tipo === 'dotnet'
-    ? { ...base, modo: 'local', entorno: LOGS_SILENCIOSOS, run: 'dotnet run --project presentation' }
-    : { ...base, modo: 'local', entorno: null, run: 'npm run start' }
+    ? { ...base, modo: 'docker', entorno: null, run: `${base.compose.cli} up -d --force-recreate --no-deps ${base.compose.servicio}` }
+    : r.tipo === 'dotnet'
+      ? { ...base, modo: 'local', entorno: LOGS_SILENCIOSOS, run: 'dotnet run --project presentation' }
+      : { ...base, modo: 'local', entorno: null, run: 'npm run start' }
+  return ajuste?.arranque ? { ...servicio, run: ajuste.arranque } : servicio
 }
 
 const conEntorno = (s: Service, cadena: string) => (s.entorno ? `${s.entorno}; ${cadena}` : cadena)

@@ -37,6 +37,13 @@ Para decidir el modo lo vuelve a preguntar al cargar y justo antes de reiniciar 
 - Si el contenedor existe pero está detenido, Docker, salvo que en ese momento el servicio responda en su puerto local (lo levantaste con `dotnet run`). Así, detener un contenedor y presionar ↻ lo vuelve a levantar en Docker.
 - Si no hay ningún contenedor de ese servicio, local cuando hay `launchSettings.json`, y Docker si no. `launchSettings.json` está en el `.gitignore` de los repos, así que si nunca lo creaste el plugin igual detecta el servicio por Docker.
 
+### Cuando la detección no acierta
+
+Cada servicio tiene dos botones al lado del de reiniciar:
+
+- **ⓘ Cómo lo detecté**: de dónde salió el tipo y el puerto, por qué eligió local o Docker, qué compose usaría, la URL de health y lo que responde, en qué terminal correría (y cómo la encontró) y los comandos exactos de reiniciar y traer dev. No corre nada. **Copiar diagnóstico** lo deja en el portapapeles para pegarlo en un chat.
+- **⚙ Configurar**: fija a mano el modo (local o Docker), el puerto, la ruta de health o el comando de arranque. Lo que dejes vacío o en automático se sigue detectando; **Restablecer** vuelve todo a automático. Se guarda en los ajustes del plugin de tu equipo y el diagnóstico muestra qué está fijado.
+
 ## Qué hace
 
 **Barra de estado.** «Servicios N/M» en verde o en rojo con los caídos; cada 30 segundos revisa los servicios elegidos y avisa con una notificación si uno que estaba arriba se cae.

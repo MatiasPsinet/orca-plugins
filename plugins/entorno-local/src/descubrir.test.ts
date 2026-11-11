@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import {
-  conContenedor, conModo, contenedorDeRepo, detectar, elegirModo, guardarElegidos, leerContenedores, leerElegidos, leerEnv, nombreCorto,
+  aplicarAjuste, conContenedor, conModo, contenedorDeRepo, detectar, elegirModo, guardarElegidos, leerAjustes, limpiarAjuste, leerContenedores, leerElegidos, leerEnv, nombreCorto,
   puertoAngular, puertoDotnet, servicioCompose, visibles,
 } from './descubrir'
 import { cliCompose, comandoArranque, servicioDe } from './servicios'
@@ -163,4 +163,35 @@ test('un contenedor detenido indica Docker, salvo que el servicio ya responda en
   assert.equal(m('detenido', false), 'docker')
   assert.equal(m('ninguno', true), 'local')
   assert.equal(m('ninguno', false), 'docker')
+})
+
+test('los ajustes guardados se leen sin romper el plugin si están mal', () => {
+  assert.deepEqual(leerAjustes(''), {})
+  assert.deepEqual(leerAjustes('{roto'), {})
+  assert.deepEqual(leerAjustes('[1]'), {})
+  assert.deepEqual(leerAjustes('{"Module-CRM":{"puerto":5200}}'), { 'Module-CRM': { puerto: 5200 } })
+})
+
+test('limpiar deja solo lo que se escribió y normaliza la ruta de health', () => {
+  assert.equal(limpiarAjuste({ health: '  ', arranque: '' }), null)
+  assert.deepEqual(limpiarAjuste({ modo: 'docker', puerto: 5158, health: 'healthz', arranque: ' npm run dev ' }), {
+    modo: 'docker', puerto: 5158, health: '/healthz', arranque: 'npm run dev',
+  })
+  assert.equal(limpiarAjuste({ puerto: 70000 }), null)
+})
+
+test('el modo y el puerto fijados se aplican sobre lo detectado', () => {
+  const r: RepoDetectado = {
+    carpeta: 'Module-CRM', nombre: 'CRM', tipo: 'dotnet', puerto: 5103, local: 5103,
+    docker: { servicio: 'crm', puerto: 5001, proyecto: 'psinet', archivos: [] }, modo: 'local',
+  }
+  assert.equal(aplicarAjuste(r, { modo: 'docker' }).puerto, 5001)
+  assert.equal(aplicarAjuste(r, { modo: 'docker', puerto: 6001 }).docker?.puerto, 6001)
+  assert.equal(aplicarAjuste(r, { puerto: 5200 }).puerto, 5200)
+  // Local sin launchSettings: el puerto fijado es el que hace posible el modo local.
+  const soloDocker = { ...r, local: null, modo: 'docker' as const, puerto: 5001 }
+  const forzado = aplicarAjuste(soloDocker, { modo: 'local', puerto: 5103 })
+  assert.equal(forzado.modo, 'local')
+  assert.equal(forzado.puerto, 5103)
+  assert.equal(aplicarAjuste(r, undefined), r)
 })

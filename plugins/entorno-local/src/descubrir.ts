@@ -177,6 +177,51 @@ export function elegirModo(o: {
   return o.tieneLocal ? 'local' : 'docker'
 }
 
+/** Lo que un dev fijó a mano para un servicio; lo que no está, se sigue detectando. */
+export type AjusteServicio = {
+  modo?: 'local' | 'docker'
+  puerto?: number
+  /** Ruta que se revisa, por ejemplo /healthz. */
+  health?: string
+  /** Reemplaza el comando con que se levanta (local o Docker). */
+  arranque?: string
+}
+
+/** El ajuste guarda un JSON por carpeta de repo; uno roto se ignora entero en vez de romper el plugin. */
+export function leerAjustes(valor: unknown): Record<string, AjusteServicio> {
+  if (typeof valor !== 'string' || !valor.trim()) return {}
+  try {
+    const datos = JSON.parse(valor)
+    return datos && typeof datos === 'object' && !Array.isArray(datos) ? datos : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Quita lo vacío para que "dejar en blanco" signifique "automático". */
+export function limpiarAjuste(a: AjusteServicio): AjusteServicio | null {
+  const limpio: AjusteServicio = {}
+  if (a.modo === 'local' || a.modo === 'docker') limpio.modo = a.modo
+  if (a.puerto && Number.isInteger(a.puerto) && a.puerto > 0 && a.puerto < 65536) limpio.puerto = a.puerto
+  if (a.health?.trim()) limpio.health = a.health.trim().startsWith('/') ? a.health.trim() : `/${a.health.trim()}`
+  if (a.arranque?.trim()) limpio.arranque = a.arranque.trim()
+  return Object.keys(limpio).length ? limpio : null
+}
+
+/** Aplica el modo y el puerto fijados sobre lo detectado; health y arranque se aplican al armar el servicio. */
+export function aplicarAjuste(r: RepoDetectado, a: AjusteServicio | undefined): RepoDetectado {
+  if (!a || !r.tipo) return r
+  let x = r
+  if (a.modo === 'local') x = conModo({ ...x, local: x.local ?? a.puerto ?? null }, 'local')
+  if (a.modo === 'docker') x = conModo(x, 'docker')
+  if (a.puerto) {
+    x = x.modo === 'docker' && x.docker
+      ? { ...x, docker: { ...x.docker, puerto: a.puerto }, puerto: a.puerto }
+      : { ...x, local: a.puerto, modo: x.modo ?? 'local', puerto: a.puerto }
+  }
+  return x
+}
+
 /** El mismo repo con el modo cambiado, si ese modo está disponible. */
 export function conModo(r: RepoDetectado, modo: 'local' | 'docker'): RepoDetectado {
   if (modo === 'docker' && r.docker) return { ...r, modo, puerto: r.docker.puerto }

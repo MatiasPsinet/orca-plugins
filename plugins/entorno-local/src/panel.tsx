@@ -1,9 +1,10 @@
 import {
-  Badge, Button, Callout, Checkbox, CodeView, Collapsible, EmptyState, IconButton, Progress, Row, Separator, Stack, Text, Spinner,
+  Badge, Button, Callout, Checkbox, CodeView, Collapsible, EmptyState, IconButton, Input, Progress, RadioGroup, Row, Separator,
+  Spinner, Stack, Text,
   atom, plugin, read, set, update,
 } from 'orca'
 import type {
-  Aviso, Configuracion, EstadoServicios, PlanTraerDev, RepoDetectado, RepoRow, RepoSnapshot,
+  Aviso, Configuracion, EstadoAjuste, EstadoServicios, PlanTraerDev, RepoDetectado, RepoRow, RepoSnapshot,
 } from './protocol'
 import './protocol'
 
@@ -31,10 +32,97 @@ const config = atom<Configuracion | null>(null)
 const borrador = atom<string[]>([])
 const guardandoConfig = atom(false)
 
+/** «Configurar» abierto: lo detectado y lo que se está editando, como texto tal cual se escribe. */
+type Borrador = { modo: 'auto' | 'local' | 'docker'; puerto: string; health: string; arranque: string }
+const configServicio = atom<{ name: string; estado: EstadoAjuste; borrador: Borrador; guardando: boolean } | null>(null)
+
+async function abrirConfigServicio(name: string) {
+  set(diagnostico, null)
+  set(rechazo, null)
+  try {
+    const estado = await plugin.request('ajuste.get', { name }, { timeoutMs: 60_000 })
+    if (!estado) return set(rechazo, `${name} no es un servicio elegido.`)
+    const a = estado.ajuste
+    set(configServicio, {
+      name,
+      estado,
+      borrador: { modo: a.modo ?? 'auto', puerto: a.puerto ? String(a.puerto) : '', health: a.health ?? '', arranque: a.arranque ?? '' },
+      guardando: false,
+    })
+  } catch {
+    set(rechazo, `No se pudo leer la configuración de ${name}.`)
+  }
+}
+
+function editar(cambio: Partial<Borrador>) {
+  update(configServicio, c => (c ? { ...c, borrador: { ...c.borrador, ...cambio } } : c))
+}
+
+export function puertoValido(texto: string): boolean {
+  return texto.trim() === '' || (/^\d+$/.test(texto.trim()) && Number(texto) > 0 && Number(texto) < 65536)
+}
+
+async function guardarConfigServicio(carpeta: string, b: Borrador | null) {
+  update(configServicio, c => (c ? { ...c, guardando: true } : c))
+  try {
+    await plugin.request('ajuste.guardar', {
+      carpeta,
+      ajuste: b && {
+        modo: b.modo === 'auto' ? undefined : b.modo,
+        puerto: b.puerto.trim() ? Number(b.puerto) : undefined,
+        health: b.health || undefined,
+        arranque: b.arranque || undefined,
+      },
+    }, { timeoutMs: 60_000 })
+    set(configServicio, null)
+  } catch {
+    set(rechazo, 'No se pudo guardar la configuración.')
+    update(configServicio, c => (c ? { ...c, guardando: false } : c))
+  }
+  await leerEstado()
+}
+
+function ConfigurarServicio() {
+  const c = read(configServicio)
+  if (!c) return null
+  const { borrador: b, estado: { detectado: d, tieneDocker }, guardando } = c
+  const modos = [
+    { value: 'auto', label: d ? `Automático (hoy: ${d.modo === 'docker' ? 'Docker' : 'local'})` : 'Automático' },
+    { value: 'local', label: 'Local' },
+    { value: 'docker', label: 'Docker', disabled: !tieneDocker },
+  ]
+  return (
+    <Callout tone="neutral" title={`${c.name}: configuración`}>
+      <Stack gap="sm">
+        <Text size="xs" muted>Lo que dejes vacío o en automático se sigue detectando. Solo afecta a tu equipo.</Text>
+        <RadioGroup label="Modo" options={modos} value={b.modo} orientation="horizontal" disabled={guardando}
+          onChange={v => editar({ modo: v as Borrador['modo'] })} />
+        <Input label="Puerto" placeholder={d ? String(d.puerto) : ''} value={b.puerto} invalid={!puertoValido(b.puerto)}
+          disabled={guardando} onChange={v => editar({ puerto: v })} />
+        <Input label="Ruta de health" placeholder={d?.health ?? '/health'} value={b.health} disabled={guardando}
+          onChange={v => editar({ health: v })} />
+        <Input label="Comando de arranque" placeholder={d?.arranque ?? ''} value={b.arranque} disabled={guardando}
+          onChange={v => editar({ arranque: v })} />
+        <Row gap="xs" justify="end">
+          <Button size="sm" variant="ghost" disabled={guardando} onPress={() => set(configServicio, null)}>Cancelar</Button>
+          <Button size="sm" variant="outline" disabled={guardando} onPress={() => guardarConfigServicio(c.estado.carpeta, null)}>
+            Restablecer
+          </Button>
+          <Button size="sm" variant="solid" disabled={guardando || !puertoValido(b.puerto)}
+            onPress={() => guardarConfigServicio(c.estado.carpeta, b)}>
+            {guardando ? 'Guardando…' : 'Guardar'}
+          </Button>
+        </Row>
+      </Stack>
+    </Callout>
+  )
+}
+
 /** El diagnóstico abierto: de qué servicio, el texto, o que todavía se está armando. */
 const diagnostico = atom<{ name: string; lineas: string[] | null; copiado: boolean } | null>(null)
 
 async function verDiagnostico(name: string) {
+  set(configServicio, null)
   set(diagnostico, { name, lineas: null, copiado: false })
   try {
     const { lineas } = await plugin.request('servicio.diagnostico', { name }, { timeoutMs: 60_000 })
@@ -392,6 +480,15 @@ function Servicios() {
                 onPress={() => verDiagnostico(r.name)}
               />
               <IconButton
+                icon="settings"
+                label={`Configurar ${r.name}`}
+                tooltip="Fijar modo, puerto, health o comando cuando la detección no acierta"
+                size="sm"
+                variant="ghost"
+                disabled={trabajo !== undefined}
+                onPress={() => abrirConfigServicio(r.name)}
+              />
+              <IconButton
                 icon="refresh"
                 label={`Relanzar ${r.name}`}
                 tooltip={trabajo?.tipo === 'traerDev'
@@ -409,6 +506,7 @@ function Servicios() {
         )
       })}
       <Diagnostico />
+      <ConfigurarServicio />
       <AvisoCallout aviso={e.avisoServicios} />
     </Stack>
   )

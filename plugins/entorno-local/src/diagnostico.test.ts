@@ -21,6 +21,7 @@ const local: Observacion = {
   reiniciar: 'dotnet run --project presentation',
   traerDev: null,
   porQueNoTraerDev: 'ya está al día con dev',
+  fijados: [],
 }
 
 test('caso local: dice de dónde sacó el puerto, por qué es local y en qué terminal corre', () => {
