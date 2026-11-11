@@ -5,6 +5,33 @@
   "owner": "psinet",
   "plugins": [
     {
+      "id": "psinet.pull-requests",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/MatiasPsinet/orca-plugins.git",
+        "ref": "main",
+        "path": "plugins/pull-requests"
+      },
+      "description": "Tus pull requests activos en Azure DevOps: comentarios sin resolver y los PR de otros que están antes que el tuyo.",
+      "categories": ["panels"],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "commit": "e336216c40787b1d7c9151bdb62b8693ef2cf04e",
+          "contentHash": "1e53183d27f2ce03daa40374ad7501307f1fa3d0ee38f92cac2d42069c9aea5c",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Pull Requests",
+          "contributes": [
+            { "kind": "panels", "name": "PRs" }
+          ],
+          "capabilities": [
+            "settings:own"
+          ]
+        }
+      ]
+    },
+    {
       "id": "psinet.entorno-local",
       "source": {
         "kind": "git",
