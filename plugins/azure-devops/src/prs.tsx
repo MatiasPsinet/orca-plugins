@@ -1,9 +1,12 @@
+// Panel "PRs": mis pull requests activos, sus comentarios sin resolver y la cola de PR de otros.
+// Los consulta el worker cada 2 minutos; el panel le pide el último estado.
 import {
-  Badge, Button, Callout, EmptyState, Link, Row, Separator, Spinner, Stack, Text,
-  atom, plugin, read, set, update,
+  Badge, Button, Callout, EmptyState, IconButton, Link, Row, Separator, Spinner, Stack, Text,
+  atom, plugin, read, set, shell, update,
 } from 'orca'
 import type { EstadoPrs, PrMio } from './protocol'
 import './protocol'
+import { clearToken, TokenForm } from './token'
 
 const estado = atom<EstadoPrs | null>(null)
 /** PR con los comentarios desplegados en el panel. */
@@ -70,10 +73,16 @@ export function setup() {
   }
 }
 
-const abrir = (url: string) => void plugin.request('pr.abrir', { url }).catch(() => undefined)
+/** Abre el PR en el navegador; el press del Link cuenta como clic real para Orca. */
+const abrir = (url: string) => void shell.openExternal(url).catch(() => undefined)
 
 async function actualizar() {
   await plugin.request('prs.actualizar', {}).catch(() => undefined)
+  await leer()
+}
+
+async function olvidarToken() {
+  await clearToken()
   await leer()
 }
 
@@ -131,24 +140,21 @@ export default function Panel() {
   const e = read(estado)
   if (!e || e.estado === 'cargando') return <Spinner label="Consultando tus PR" />
 
-  if (e.estado === 'sin-proyecto') {
-    return (
-      <Callout tone="warning" title="Falta el proyecto">
-        <Text size="sm">
-          En Settings → Plugins → Pull Requests, pon la URL del proyecto de Azure DevOps, por ejemplo
-          https://dev.azure.com/mi-organizacion/MiProyecto.
-        </Text>
-      </Callout>
-    )
+  if (e.estado === 'sin-token' || e.estado === 'token-invalido') {
+    return <TokenForm invalid={e.estado === 'token-invalido'} onSaved={leer} onCleared={leer} />
   }
 
   return (
     <Stack gap="md">
       <Row justify="between" align="center">
         <Text size="sm" muted>{e.actualizadoEn ? `Mis PR · ${haceCuanto(e.actualizadoEn)}` : 'Mis PR'}</Text>
-        <Button icon="refresh" size="xs" variant="outline" disabled={e.actualizando} onPress={actualizar}>
-          {e.actualizando ? 'Actualizando…' : 'Actualizar'}
-        </Button>
+        <Row gap="none" align="center">
+          <Button icon="refresh" size="xs" variant="outline" disabled={e.actualizando} onPress={actualizar}>
+            {e.actualizando ? 'Actualizando…' : 'Actualizar'}
+          </Button>
+          <IconButton icon="delete" label="Borrar token" tooltip="Borrar el token guardado (de los dos paneles)"
+            size="sm" variant="ghost" onPress={olvidarToken} />
+        </Row>
       </Row>
 
       {e.error ? <Callout tone="danger">{e.error}</Callout> : null}

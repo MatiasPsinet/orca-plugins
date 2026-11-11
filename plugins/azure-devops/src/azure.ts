@@ -1,9 +1,8 @@
-// Cliente REST mínimo de Azure DevOps. Solo corre en el worker (los paneles no tienen red).
+// Cliente REST mínimo de Azure DevOps y carga del sprint. Solo corre en el worker (los paneles no
+// tienen red).
 import type { ErrorCode, Identity, Iteration, Result, SprintData, SprintQuery, Team, WorkItem, WorkItemType } from './protocol'
 
-export const ORGANIZATION = 'psinet-ti'
-export const PROJECT = 'Psinet-core-app'
-const BASE = `https://dev.azure.com/${ORGANIZATION}`
+export const PROYECTO_POR_DEFECTO = 'https://dev.azure.com/psinet-ti/Psinet-core-app'
 const API = 'api-version=7.0'
 const FIELDS = ['System.Id', 'System.Title', 'System.WorkItemType', 'System.State', 'System.AssignedTo']
 const BATCH = 200
@@ -15,20 +14,51 @@ const BATCH = 200
 const STORY_TYPES = ['Product Backlog Item', 'User Story']
 const QUERY_TYPES = [...STORY_TYPES, 'Bug'].map((t) => `'${t}'`).join(', ')
 
+export interface Proyecto {
+  /** https://dev.azure.com/<org> */
+  base: string
+  org: string
+  proyecto: string
+}
+
+/** "https://dev.azure.com/<org>/<proyecto>" (con o sin barra final, comillas o espacios); null si no se reconoce. */
+export function leerProyecto(url: unknown): Proyecto | null {
+  if (typeof url !== 'string') return null
+  const m = url.trim().replace(/^["']|["']$/g, '').match(/^https:\/\/dev\.azure\.com\/([^/\s]+)\/([^/?#]+)/i)
+  if (!m) return null
+  return { base: `https://dev.azure.com/${m[1]}`, org: m[1], proyecto: decodeURIComponent(m[2]).trim() }
+}
+
+/** El ajuste del proyecto; vacío usa el de Psinet. */
+export function proyectoDelAjuste(valor: unknown): Proyecto {
+  const texto = typeof valor === 'string' ? valor.trim() : ''
+  const proyecto = leerProyecto(texto || PROYECTO_POR_DEFECTO)
+  if (!proyecto) {
+    throw failure(
+      'azure_error',
+      `El ajuste "Proyecto de Azure DevOps" no es una URL válida (${texto}). Corrígelo en Settings → Plugins → Azure DevOps; por ejemplo ${PROYECTO_POR_DEFECTO}.`
+    )
+  }
+  return proyecto
+}
+
 export function failure(code: ErrorCode, message: string): Error & { code: ErrorCode } {
   return Object.assign(new Error(message), { code })
 }
+
+export const codeOf = (error: unknown): ErrorCode | undefined => (error as { code?: ErrorCode } | null)?.code
 
 /** Convierte lo que lance `run` en una respuesta `ok: false` con su código. */
 export async function asResult<T>(run: () => Promise<T>): Promise<Result<T>> {
   try {
     return { ok: true, value: await run() }
   } catch (error) {
-    const { code, message } = error as { code?: unknown; message?: unknown }
+    const { message } = error as { message?: unknown }
+    const code = codeOf(error)
     const known: ErrorCode[] = ['no_token', 'token_invalid', 'azure_error']
     return {
       ok: false,
-      code: known.includes(code as ErrorCode) ? (code as ErrorCode) : 'azure_error',
+      code: code && known.includes(code) ? code : 'azure_error',
       message: typeof message === 'string' && message ? message : 'Error inesperado.'
     }
   }
@@ -41,13 +71,15 @@ type Fetch = typeof fetch
 export class AzureClient {
   constructor(
     private readonly token: string,
+    readonly proyecto: Proyecto,
     private readonly fetchImpl: Fetch = fetch
   ) {}
 
-  private async call<T>(url: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  /** `ruta` es relativa a la organización (https://dev.azure.com/<org>/). */
+  async call<T>(ruta: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
     let res: Response
     try {
-      res = await this.fetchImpl(url, {
+      res = await this.fetchImpl(`${this.proyecto.base}/${ruta}`, {
         method: init.method ?? 'GET',
         redirect: 'manual',
         headers: {
@@ -80,8 +112,12 @@ export class AzureClient {
     }
   }
 
+  private get p(): string {
+    return encodeURIComponent(this.proyecto.proyecto)
+  }
+
   async me(): Promise<Identity> {
-    const data = await this.call<ConnectionData>(`${BASE}/_apis/connectionData`)
+    const data = await this.call<ConnectionData>('_apis/connectionData')
     const user = data.authenticatedUser
     if (!user?.id) throw failure('token_invalid', TOKEN_INVALID_MESSAGE)
     return {
@@ -92,16 +128,12 @@ export class AzureClient {
   }
 
   async defaultTeamId(): Promise<string | null> {
-    const data = await this.call<{ defaultTeam?: { id: string } }>(
-      `${BASE}/_apis/projects/${encodeURIComponent(PROJECT)}?${API}`
-    )
+    const data = await this.call<{ defaultTeam?: { id: string } }>(`_apis/projects/${this.p}?${API}`)
     return data.defaultTeam?.id ?? null
   }
 
   async teams(): Promise<Team[]> {
-    const data = await this.call<{ value: Team[] }>(
-      `${BASE}/_apis/projects/${encodeURIComponent(PROJECT)}/teams?$top=500&${API}`
-    )
+    const data = await this.call<{ value: Team[] }>(`_apis/projects/${this.p}/teams?$top=500&${API}`)
     return data.value
       .map((team) => ({ id: team.id, name: team.name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'es'))
@@ -109,7 +141,7 @@ export class AzureClient {
 
   async iterations(teamId: string): Promise<Iteration[]> {
     const data = await this.call<{ value: RawIteration[] }>(
-      `${BASE}/${encodeURIComponent(PROJECT)}/${encodeURIComponent(teamId)}/_apis/work/teamsettings/iterations?${API}`
+      `${this.p}/${encodeURIComponent(teamId)}/_apis/work/teamsettings/iterations?${API}`
     )
     return data.value.map((it) => ({
       id: it.id,
@@ -124,25 +156,46 @@ export class AzureClient {
   async workItems(iterationPath: string): Promise<WorkItem[]> {
     const query =
       'SELECT [System.Id] FROM WorkItems' +
-      ` WHERE [System.TeamProject] = '${wiql(PROJECT)}'` +
+      ` WHERE [System.TeamProject] = '${wiql(this.proyecto.proyecto)}'` +
       ` AND [System.IterationPath] = '${wiql(iterationPath)}'` +
       ` AND [System.WorkItemType] IN (${QUERY_TYPES})` +
       ' ORDER BY [System.Id]'
-    const result = await this.call<{ workItems: { id: number }[] }>(
-      `${BASE}/${encodeURIComponent(PROJECT)}/_apis/wit/wiql?${API}`,
-      { method: 'POST', body: { query } }
-    )
+    const result = await this.call<{ workItems: { id: number }[] }>(`${this.p}/_apis/wit/wiql?${API}`, {
+      method: 'POST',
+      body: { query }
+    })
     const ids = result.workItems.map((w) => w.id)
     const chunks = Array.from({ length: Math.ceil(ids.length / BATCH) }, (_, i) => ids.slice(i * BATCH, (i + 1) * BATCH))
     const pages = await Promise.all(
       chunks.map((chunk) =>
-        this.call<{ value: RawWorkItem[] }>(`${BASE}/${encodeURIComponent(PROJECT)}/_apis/wit/workitemsbatch?${API}`, {
+        this.call<{ value: RawWorkItem[] }>(`${this.p}/_apis/wit/workitemsbatch?${API}`, {
           method: 'POST',
           body: { ids: chunk, fields: FIELDS }
         })
       )
     )
-    return pages.flatMap((page) => page.value).map(toWorkItem)
+    return pages.flatMap((page) => page.value).map((raw) => toWorkItem(raw, this.proyecto))
+  }
+}
+
+/**
+ * Corre `run` y, si Azure rechaza el token pero el mismo token sí sirve para identificarse, el
+ * problema no es que esté vencido sino que le falta el permiso `permiso` (p. ej. "Code → Read").
+ */
+export async function conPermiso<T>(client: AzureClient, permiso: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (codeOf(error) !== 'token_invalid') throw error
+    const identificado = await client.me().then(
+      () => true,
+      () => false
+    )
+    if (!identificado) throw error
+    throw failure(
+      'azure_error',
+      `El token no tiene permiso ${permiso}. Crea uno con Work Items → Read y Code → Read y pégalo con 🗑 → Guardar token.`
+    )
   }
 }
 
@@ -162,22 +215,28 @@ export function pickTeam(teams: readonly Team[], wanted: string | null, defaultT
 }
 
 export async function loadSprint(client: AzureClient, query: SprintQuery): Promise<SprintData> {
-  const [me, teams, defaultTeamId] = await Promise.all([client.me(), client.teams(), client.defaultTeamId()])
-  const team = pickTeam(teams, query.teamId, defaultTeamId)
-  if (!team) throw failure('azure_error', `El proyecto ${PROJECT} no tiene equipos visibles con este token.`)
-  const iterations = await client.iterations(team.id)
-  const iteration = pickIteration(iterations, query.iterationId)
-  const items = iteration ? await client.workItems(iteration.path) : []
-  return {
-    me,
-    teams,
-    teamId: team.id,
-    iterations,
-    iterationId: iteration?.id ?? null,
-    items,
-    fetchedAt: Date.now()
-  }
+  return conPermiso(client, 'Work Items → Read', async () => {
+    const [me, teams, defaultTeamId] = await Promise.all([client.me(), client.teams(), client.defaultTeamId()])
+    const team = pickTeam(teams, query.teamId, defaultTeamId)
+    if (!team) throw failure('azure_error', `El proyecto ${client.proyecto.proyecto} no tiene equipos visibles con este token.`)
+    const iterations = await client.iterations(team.id)
+    const iteration = pickIteration(iterations, query.iterationId)
+    const items = iteration ? await client.workItems(iteration.path) : []
+    return {
+      me,
+      project: client.proyecto.proyecto,
+      teams,
+      teamId: team.id,
+      iterations,
+      iterationId: iteration?.id ?? null,
+      items,
+      fetchedAt: Date.now()
+    }
+  })
 }
+
+export const workItemUrl = (proyecto: Proyecto, id: number | string): string =>
+  `${proyecto.base}/${encodeURIComponent(proyecto.proyecto)}/_workitems/edit/${id}`
 
 const wiql = (value: string): string => value.replace(/'/g, "''")
 
@@ -193,7 +252,7 @@ function safeMessage(body: string): string {
 const toType = (azureType: string | undefined): WorkItemType =>
   STORY_TYPES.includes(azureType ?? '') ? 'User Story' : 'Bug'
 
-function toWorkItem(raw: RawWorkItem): WorkItem {
+function toWorkItem(raw: RawWorkItem, proyecto: Proyecto): WorkItem {
   const f = raw.fields
   const who = f['System.AssignedTo']
   return {
@@ -203,7 +262,8 @@ function toWorkItem(raw: RawWorkItem): WorkItem {
     state: String(f['System.State'] ?? ''),
     assignedTo: who
       ? { id: who.id ?? '', name: who.displayName ?? who.uniqueName ?? '', email: who.uniqueName ?? '' }
-      : null
+      : null,
+    url: workItemUrl(proyecto, raw.id)
   }
 }
 

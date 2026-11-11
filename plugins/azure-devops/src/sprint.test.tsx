@@ -1,8 +1,7 @@
 // Panel con el worker simulado (requests): filtros, persistencia y token vencido.
 import { afterEach, assert, mockHost, mount, test, type TestPanel } from 'orca/testing'
-import { workItemUrl } from './filters'
 import type { Result, SprintData } from './protocol'
-import * as panelModule from './panel'
+import * as panelModule from './sprint'
 
 let panel: TestPanel | undefined
 afterEach(async () => {
@@ -10,10 +9,13 @@ afterEach(async () => {
   panel = undefined
 })
 
+const ITEM_URL = 'https://dev.azure.com/org/P/_workitems/edit'
+
 const sprint = (over: Partial<SprintData> = {}): Result<SprintData> => ({ ok: true, value: sprintData(over) })
 
 const sprintData = (over: Partial<SprintData> = {}): SprintData => ({
   me: { id: 'me-id', name: 'Yo', email: 'yo@psinet.test' },
+  project: 'Psinet-core-app',
   teams: [{ id: 'team-a', name: 'Alfa' }],
   teamId: 'team-a',
   iterations: [
@@ -22,9 +24,9 @@ const sprintData = (over: Partial<SprintData> = {}): SprintData => ({
   ],
   iterationId: 'it-2',
   items: [
-    { id: 1, title: 'Mía', type: 'User Story', state: 'Active', assignedTo: { id: 'me-id', name: 'Yo', email: '' } },
-    { id: 2, title: 'Libre', type: 'Bug', state: 'New', assignedTo: null },
-    { id: 3, title: 'Ajena', type: 'Bug', state: 'Active', assignedTo: { id: 'x', name: 'Otro', email: 'x@y' } }
+    { id: 1, title: 'Mía', type: 'User Story', state: 'Active', assignedTo: { id: 'me-id', name: 'Yo', email: '' }, url: `${ITEM_URL}/1` },
+    { id: 2, title: 'Libre', type: 'Bug', state: 'New', assignedTo: null, url: `${ITEM_URL}/2` },
+    { id: 3, title: 'Ajena', type: 'Bug', state: 'Active', assignedTo: { id: 'x', name: 'Otro', email: 'x@y' }, url: `${ITEM_URL}/3` }
   ],
   fetchedAt: Date.now(),
   ...over
@@ -194,7 +196,7 @@ test('clic en un work item lo abre en Azure DevOps', async () => {
   const host = mockHost({ requests: { 'sprint.load': () => sprint() } })
   panel = await mount(panelModule, { host })
   await panel.press({ type: 'ListItem', label: 'Libre' })
-  assert.deepEqual((host.callsOf('shell.openExternal') as { url: string }[]).map((c) => c.url), [workItemUrl(2)])
+  assert.deepEqual((host.callsOf('shell.openExternal') as { url: string }[]).map((c) => c.url), [`${ITEM_URL}/2`])
   assert.deepEqual(panel.refusals, [])
   assert.deepEqual(panel.errors, [])
 })

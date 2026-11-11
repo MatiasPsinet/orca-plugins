@@ -1,4 +1,4 @@
-// Panel "Azure Sprint": work items (User Story y Bug) de un sprint de Azure DevOps.
+// Panel "Sprint": work items (User Story y Bug) de un sprint de Azure DevOps.
 // Todos los filtros y selecciones son atoms con `persist: 'plugin'`: sobreviven a cerrar el panel,
 // a reiniciar Orca y a un token vencido. Los datos los trae el worker (src/worker.ts).
 //
@@ -13,7 +13,6 @@ import {
   EmptyState,
   Heading,
   IconButton,
-  Input,
   List,
   ListItem,
   plugin,
@@ -42,11 +41,11 @@ import {
   stateCounts,
   stateOptions,
   toggle,
-  workItemUrl,
   type Assignment,
   type Filters
 } from './filters'
 import type { SprintData, WorkItem, WorkItemType } from './protocol'
+import { clearToken, TokenForm } from './token'
 
 // --- Estado persistido por Orca para el plugin ---
 export const typesAtom = atom<string[]>('filter.types', DEFAULT_TYPES, { persist: 'plugin' })
@@ -65,9 +64,6 @@ type Status = 'loading' | 'ready' | 'no_token' | 'token_invalid' | 'error'
 const statusAtom = atom<Status>('loading')
 const errorAtom = atom<string>('')
 const dataAtom = atom<SprintData | null>(null)
-const tokenDraft = atom<string>('')
-const savingToken = atom<boolean>(false)
-const tokenError = atom<string>('')
 
 const CURRENT = '__current__'
 const TIMEOUT_MS = 60_000
@@ -108,37 +104,15 @@ function fail(message: string): void {
   set(statusAtom, 'error')
 }
 
-async function saveToken(): Promise<void> {
-  const token = read(tokenDraft).trim()
-  if (!token) {
-    set(tokenError, 'Pega un token antes de guardar.')
-    return
-  }
-  set(savingToken, true)
-  set(tokenError, '')
-  try {
-    const result = await plugin.request('token.save', { token }, { timeoutMs: TIMEOUT_MS })
-    if (result.ok) {
-      set(tokenDraft, '')
-      await load()
-    } else {
-      set(
-        tokenError,
-        result.code === 'token_invalid' ? 'Azure rechazó el token: es inválido o está vencido.' : result.message
-      )
-    }
-  } catch (error) {
-    set(tokenError, (error as HostError).message || 'No se pudo guardar.')
-  } finally {
-    set(savingToken, false)
-  }
+async function forgetToken(): Promise<void> {
+  await clearToken()
+  showTokenForm()
 }
 
-async function clearToken(): Promise<void> {
-  await plugin.request('token.clear', {})
+/** Sin token: descarta la data y lo que estuviera cargando. */
+function showTokenForm(): void {
   generation++
   set(dataAtom, null)
-  set(tokenError, '')
   set(statusAtom, 'no_token')
 }
 
@@ -154,10 +128,9 @@ function chooseIteration(value: string): void {
   void load()
 }
 
-
 /** Abre el work item en el navegador; el press del ListItem cuenta como clic real para Orca. */
-function openItem(id: number): void {
-  shell.openExternal(workItemUrl(id)).catch(() => {
+function openItem(item: WorkItem): void {
+  shell.openExternal(item.url).catch(() => {
     // La persona canceló o Orca estaba oculto: no hay nada que hacer.
   })
 }
@@ -167,46 +140,6 @@ export function setup(_ctx: PanelContext): void {
 }
 
 // --- Vista ---
-
-function TokenForm({ invalid }: { invalid: boolean }) {
-  const saving = read(savingToken)
-  const problem = read(tokenError)
-  return (
-    <Stack gap="sm">
-      {invalid ? (
-        <Callout tone="danger" icon="error" title="Token inválido o vencido">
-          Azure DevOps rechazó el Personal Access Token guardado. Pega uno nuevo; tus filtros se mantienen.
-        </Callout>
-      ) : (
-        <Callout tone="accent" icon="info" title="Conecta Azure DevOps">
-          Pega un Personal Access Token de psinet-ti con permiso de lectura de Work Items. Se guarda cifrado en
-          Orca.
-        </Callout>
-      )}
-      <Input
-        label="Personal Access Token"
-        type="password"
-        placeholder="Pega aquí el PAT"
-        value={read(tokenDraft)}
-        invalid={problem !== ''}
-        disabled={saving}
-        onChange={(value) => set(tokenDraft, value)}
-        onSubmit={() => void saveToken()}
-      />
-      {problem ? <Text tone="danger" size="sm">{problem}</Text> : null}
-      <Row gap="xs">
-        <Button tone="accent" icon="check" disabled={saving} onPress={saveToken}>
-          {saving ? 'Validando…' : 'Guardar token'}
-        </Button>
-        {invalid ? (
-          <Button variant="ghost" tone="danger" icon="delete" disabled={saving} onPress={clearToken}>
-            Borrar token
-          </Button>
-        ) : null}
-      </Row>
-    </Stack>
-  )
-}
 
 function Chip({ active, label, onPress }: { active: boolean; label: string; onPress: () => void }) {
   return (
@@ -330,7 +263,7 @@ function ItemsList({ data }: { data: SprintData }) {
               icon={item.type === 'Bug' ? 'bug' : 'book'}
               title={item.title}
               description={itemDetail(item)}
-              onPress={() => openItem(item.id)}
+              onPress={() => openItem(item)}
             />
           ))}
         </List>
@@ -349,7 +282,7 @@ export default function Panel() {
   return (
     <Stack gap="sm">
       <Row justify="between" align="center">
-        <Heading level={2}>{sprint && !needsToken ? sprint.name : 'Azure Sprint'}</Heading>
+        <Heading level={2}>{sprint && !needsToken ? sprint.name : 'Sprint'}</Heading>
         <Row gap="none" align="center">
           <IconButton
             icon="refresh"
@@ -364,10 +297,10 @@ export default function Panel() {
             <IconButton
               icon="delete"
               label="Borrar token"
-              tooltip="Borrar el token guardado"
+              tooltip="Borrar el token guardado (de los dos paneles)"
               size="sm"
               variant="ghost"
-              onPress={clearToken}
+              onPress={forgetToken}
             />
           ) : null}
         </Row>
@@ -378,7 +311,7 @@ export default function Panel() {
           <Spinner label="Cargando desde Azure DevOps…" />
         ) : data && !needsToken ? (
           <Text size="xs" muted truncate>
-            {`${team?.name ?? 'Psinet-core-app'} · actualizado `}
+            {`${team?.name ?? data.project} · actualizado `}
             <RelativeTime at={data.fetchedAt} />
           </Text>
         ) : null}
@@ -391,7 +324,7 @@ export default function Panel() {
         </Callout>
       ) : null}
 
-      {needsToken ? <TokenForm invalid={status === 'token_invalid'} /> : null}
+      {needsToken ? <TokenForm invalid={status === 'token_invalid'} onSaved={load} onCleared={showTokenForm} /> : null}
 
       {!needsToken && data ? (
         <Stack gap="sm">

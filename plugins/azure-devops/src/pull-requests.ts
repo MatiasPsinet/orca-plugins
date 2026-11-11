@@ -1,22 +1,8 @@
+// Pull requests: lo que se consulta a Azure DevOps y cómo se arma lo que muestra el panel PRs.
+import { AzureClient, conPermiso } from './azure'
 import type { Hilo, PrAjeno, PrMio } from './protocol'
 
-/** "https://dev.azure.com/<org>/<proyecto>" (con o sin barra final o espacios); null si no se reconoce. */
-export function leerProyecto(url: unknown): { base: string; org: string; proyecto: string } | null {
-  if (typeof url !== 'string') return null
-  const m = url.trim().replace(/^["']|["']$/g, '').match(/^https:\/\/dev\.azure\.com\/([^/\s]+)\/([^/\s?#]+)/i)
-  if (!m) return null
-  return { base: `https://dev.azure.com/${m[1]}`, org: m[1], proyecto: decodeURIComponent(m[2]) }
-}
-
-/** La salida de `git credential fill`: líneas clave=valor. */
-export function leerCredencial(salida: string): { usuario: string; secreto: string } | null {
-  const datos: Record<string, string> = {}
-  for (const linea of salida.split(/\r?\n/)) {
-    const i = linea.indexOf('=')
-    if (i > 0) datos[linea.slice(0, i)] = linea.slice(i + 1)
-  }
-  return datos.password ? { usuario: datos.username ?? '', secreto: datos.password } : null
-}
+const API = 'api-version=7.1'
 
 /** Lo que se usa de la respuesta de la API de pull requests. */
 export type PrApi = {
@@ -104,4 +90,20 @@ export function armarMio(pr: PrApi, activos: PrApi[], hilos: HiloApi[], base: st
     cola: colaDe(pr, activos, base, proyecto),
     pendientes: hilosPendientes(hilos),
   }
+}
+
+/** Mis PR activos del proyecto, del más nuevo al más antiguo, con su cola y sus comentarios. */
+export async function cargarMios(client: AzureClient, yo: string): Promise<PrMio[]> {
+  const { base, proyecto } = client.proyecto
+  const p = encodeURIComponent(proyecto)
+  return conPermiso(client, 'Code → Read', async () => {
+    const { value: activos } = await client.call<{ value: PrApi[] }>(`${p}/_apis/git/pullrequests?searchCriteria.status=active&$top=500&${API}`)
+    const mios = activos.filter(pr => pr.createdBy.id === yo)
+    const conHilos = await Promise.all(mios.map(async pr => {
+      const { value: hilos } = await client.call<{ value: HiloApi[] }>(`${p}/_apis/git/repositories/${pr.repository.id}/pullRequests/${pr.pullRequestId}/threads?${API}`)
+        .catch(() => ({ value: [] as HiloApi[] }))
+      return armarMio(pr, activos, hilos, base, proyecto)
+    }))
+    return conHilos.sort((a, b) => b.creado - a.creado)
+  })
 }
