@@ -27,6 +27,29 @@
         "description": "URL del proyecto, por ejemplo https://dev.azure.com/mi-organizacion/MiProyecto. El token se pega en el panel.",
         "type": "string",
         "default": "https://dev.azure.com/psinet-ti/Psinet-core-app"
+      },
+      {
+        "key": "intervalo",
+        "title": "Actualizar cada",
+        "description": "Cada cuánto se vuelven a traer tus PR y el sprint. El ⟳ del panel actualiza en el momento.",
+        "type": "string",
+        "default": "2m",
+        "enum": [
+          "30s",
+          "1m",
+          "2m",
+          "5m",
+          "10m",
+          "30m"
+        ],
+        "enumLabels": [
+          "30 segundos",
+          "1 minuto",
+          "2 minutos",
+          "5 minutos",
+          "10 minutos",
+          "30 minutos"
+        ]
       }
     ]
   },

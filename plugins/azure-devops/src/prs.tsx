@@ -29,7 +29,8 @@ export function tooltipCorto(texto: string, pista = 'clic para ver todo'): strin
   return [...visibles, `…y ${lineas.length - visibles.length} líneas más (${pista})`].join('\n')
 }
 
-const INTERVALO_QUIETO_MS = 30_000
+/** Leer el estado del worker es local y barato: más seguido que el intervalo más corto (30 s). */
+const INTERVALO_QUIETO_MS = 10_000
 const INTERVALO_OCUPADO_MS = 2_000
 
 
