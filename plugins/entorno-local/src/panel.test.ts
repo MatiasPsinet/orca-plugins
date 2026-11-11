@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { paraTraer, resumenRepos, resumenServicios } from './panel'
+import { ajusteDesdeBorrador, paraTraer, resumenRepos, resumenServicios } from './panel'
 import type { EstadoServicios, RepoRow } from './protocol'
 
 const fila = (repo: string, traer: boolean): RepoRow => ({
@@ -52,4 +52,30 @@ test('resumen de repos plegado', () => {
   assert.equal(resumenRepos({ ...datos, filas: [fila('RRHH', false)] }, base), 'Al día')
   assert.equal(resumenRepos(datos, { ...base, lote: { total: 2, hechos: 1, actual: 'CRM' } }), 'Trayendo dev 2/2: CRM…')
   assert.equal(resumenRepos(datos, { ...base, carpetaRaiz: '' }), 'Falta la carpeta raíz')
+})
+
+const detectado = { modo: 'local' as const, puerto: 5103, health: '/health', arranque: 'dotnet run --project presentation' }
+const sinCambios = {
+  modo: 'auto' as const,
+  puerto: { estado: 'detectado' as const, valor: '' },
+  health: { estado: 'detectado' as const, valor: '' },
+  arranque: { estado: 'detectado' as const, valor: '' },
+}
+
+test('configurar guarda solo lo que se cambió y difiere de lo detectado', () => {
+  assert.deepEqual(ajusteDesdeBorrador(sinCambios, detectado), { modo: undefined, puerto: undefined, health: undefined, arranque: undefined })
+  const cambiado = ajusteDesdeBorrador({
+    ...sinCambios,
+    modo: 'docker',
+    puerto: { estado: 'editando', valor: ' 5200 ' },
+    health: { estado: 'fijado', valor: '/healthz' },
+  }, detectado)
+  assert.deepEqual(cambiado, { modo: 'docker', puerto: 5200, health: '/healthz', arranque: undefined })
+})
+
+test('escribir el mismo valor detectado no lo deja fijado', () => {
+  const igual = ajusteDesdeBorrador({ ...sinCambios, puerto: { estado: 'editando', valor: '5103' } }, detectado)
+  assert.equal(igual.puerto, undefined)
+  const vacio = ajusteDesdeBorrador({ ...sinCambios, arranque: { estado: 'editando', valor: '  ' } }, detectado)
+  assert.equal(vacio.arranque, undefined)
 })

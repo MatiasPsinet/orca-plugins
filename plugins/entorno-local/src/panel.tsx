@@ -4,7 +4,7 @@ import {
   atom, plugin, read, set, update,
 } from 'orca'
 import type {
-  Aviso, Configuracion, EstadoAjuste, EstadoServicios, PlanTraerDev, RepoDetectado, RepoRow, RepoSnapshot,
+  AjusteServicio, Aviso, Configuracion, EstadoAjuste, EstadoServicios, PlanTraerDev, RepoDetectado, RepoRow, RepoSnapshot,
 } from './protocol'
 import './protocol'
 
@@ -32,9 +32,37 @@ const config = atom<Configuracion | null>(null)
 const borrador = atom<string[]>([])
 const guardandoConfig = atom(false)
 
-/** «Configurar» abierto: lo detectado y lo que se está editando, como texto tal cual se escribe. */
-type Borrador = { modo: 'auto' | 'local' | 'docker'; puerto: string; health: string; arranque: string }
+/**
+ * Cada valor de «Configurar»: se usa el detectado, está fijado a mano, o se está escribiendo. `valor`
+ * es el texto tal cual (el fijado o el que se escribe); en «detectado» no se usa.
+ */
+type Campo = { estado: 'detectado' | 'fijado' | 'editando'; valor: string }
+type ClaveCampo = 'puerto' | 'health' | 'arranque'
+type Borrador = { modo: 'auto' | 'local' | 'docker' } & Record<ClaveCampo, Campo>
 const configServicio = atom<{ name: string; estado: EstadoAjuste; borrador: Borrador; guardando: boolean } | null>(null)
+
+const campoDe = (fijado: string | number | undefined): Campo =>
+  fijado !== undefined && fijado !== '' ? { estado: 'fijado', valor: String(fijado) } : { estado: 'detectado', valor: '' }
+
+/**
+ * Lo que se guarda: solo los valores fijados o escritos que difieren de lo detectado. Escribir el mismo
+ * valor que se detecta no lo deja fijado, así sigue al detectado si cambia después.
+ */
+export function ajusteDesdeBorrador(b: Borrador, d: EstadoAjuste['detectado']): AjusteServicio {
+  const valor = (clave: ClaveCampo) => {
+    const campo = b[clave]
+    const texto = campo.valor.trim()
+    if (campo.estado === 'detectado' || !texto) return undefined
+    return d && String(d[clave]) === texto ? undefined : texto
+  }
+  const puerto = valor('puerto')
+  return {
+    modo: b.modo === 'auto' ? undefined : b.modo,
+    puerto: puerto ? Number(puerto) : undefined,
+    health: valor('health'),
+    arranque: valor('arranque'),
+  }
+}
 
 async function abrirConfigServicio(name: string) {
   set(diagnostico, null)
@@ -46,7 +74,7 @@ async function abrirConfigServicio(name: string) {
     set(configServicio, {
       name,
       estado,
-      borrador: { modo: a.modo ?? 'auto', puerto: a.puerto ? String(a.puerto) : '', health: a.health ?? '', arranque: a.arranque ?? '' },
+      borrador: { modo: a.modo ?? 'auto', puerto: campoDe(a.puerto), health: campoDe(a.health), arranque: campoDe(a.arranque) },
       guardando: false,
     })
   } catch {
@@ -62,18 +90,10 @@ export function puertoValido(texto: string): boolean {
   return texto.trim() === '' || (/^\d+$/.test(texto.trim()) && Number(texto) > 0 && Number(texto) < 65536)
 }
 
-async function guardarConfigServicio(carpeta: string, b: Borrador | null) {
+async function guardarConfigServicio(carpeta: string, b: Borrador | null, d: EstadoAjuste['detectado']) {
   update(configServicio, c => (c ? { ...c, guardando: true } : c))
   try {
-    await plugin.request('ajuste.guardar', {
-      carpeta,
-      ajuste: b && {
-        modo: b.modo === 'auto' ? undefined : b.modo,
-        puerto: b.puerto.trim() ? Number(b.puerto) : undefined,
-        health: b.health || undefined,
-        arranque: b.arranque || undefined,
-      },
-    }, { timeoutMs: 60_000 })
+    await plugin.request('ajuste.guardar', { carpeta, ajuste: b && ajusteDesdeBorrador(b, d) }, { timeoutMs: 60_000 })
     set(configServicio, null)
   } catch {
     set(rechazo, 'No se pudo guardar la configuración.')
@@ -92,38 +112,84 @@ function ConfigurarServicio() {
     { value: 'local', label: 'Local' },
     { value: 'docker', label: tieneDocker ? 'Docker' : 'Docker (no disponible)', disabled: !tieneDocker },
   ]
-  // Lo detectado va en la etiqueta y no como texto de ayuda: en gris dentro del campo parecía ya escrito.
-  const detectado = (valor: string | number | undefined) => (valor !== undefined && valor !== '' ? ` · detectado ${valor}` : '')
+  const puertoOk = b.puerto.estado === 'detectado' || puertoValido(b.puerto.valor)
   return (
     <Callout tone="neutral" title={`${c.name}: configuración`}>
       <Stack gap="sm">
-        <Text size="xs" muted>Lo que dejes vacío o en automático se sigue detectando. Solo afecta a tu equipo.</Text>
+        <Text size="xs" muted>Por defecto se usa lo detectado. Cambia solo lo que haga falta; afecta solo a tu equipo.</Text>
         <Select label="Modo" options={modos} value={b.modo} disabled={guardando}
           onChange={v => editar({ modo: v as Borrador['modo'] })} />
-        <Input label={`Puerto${detectado(d?.puerto)}`} placeholder="automático" value={b.puerto}
-          invalid={!puertoValido(b.puerto)} disabled={guardando} onChange={v => editar({ puerto: v })} />
-        <Input label={`Ruta de health${detectado(d?.health)}`} placeholder="automático" value={b.health}
-          disabled={guardando} onChange={v => editar({ health: v })} />
-        <Stack gap="xs">
-          <Input label="Comando de arranque" placeholder="automático" value={b.arranque} disabled={guardando}
-            onChange={v => editar({ arranque: v })} />
-          {d?.arranque ? <Text size="xs" muted>Detectado: {d.arranque}</Text> : null}
-        </Stack>
+        <CampoAjuste etiqueta="Puerto" clave="puerto" campo={b.puerto} detectado={d ? String(d.puerto) : ''}
+          invalido={!puertoOk} deshabilitado={guardando} />
+        <CampoAjuste etiqueta="Ruta de health" clave="health" campo={b.health} detectado={d?.health ?? ''}
+          deshabilitado={guardando} />
+        <CampoAjuste etiqueta="Comando de arranque" clave="arranque" campo={b.arranque} detectado={d?.arranque ?? ''}
+          deshabilitado={guardando} />
         <Row justify="between" align="center" gap="xs">
-          <Button size="xs" variant="ghost" disabled={guardando} tooltip="Vuelve todo a automático"
-            onPress={() => guardarConfigServicio(c.estado.carpeta, null)}>
+          <Button size="xs" variant="ghost" disabled={guardando} tooltip="Vuelve todo a lo detectado"
+            onPress={() => guardarConfigServicio(c.estado.carpeta, null, d)}>
             Restablecer
           </Button>
           <Row gap="xs">
             <Button size="xs" variant="ghost" disabled={guardando} onPress={() => set(configServicio, null)}>Cancelar</Button>
-            <Button size="xs" variant="solid" disabled={guardando || !puertoValido(b.puerto)}
-              onPress={() => guardarConfigServicio(c.estado.carpeta, b)}>
+            <Button size="xs" variant="solid" disabled={guardando || !puertoOk}
+              onPress={() => guardarConfigServicio(c.estado.carpeta, b, d)}>
               {guardando ? 'Guardando…' : 'Guardar'}
             </Button>
           </Row>
         </Row>
       </Stack>
     </Callout>
+  )
+}
+
+/**
+ * Un valor de «Configurar». Mientras se usa lo detectado o está fijado se muestra como texto, porque un
+ * campo vacío con "automático" no dejaba claro qué valor se usaba; el campo aparece solo al cambiarlo.
+ */
+function CampoAjuste({ etiqueta, clave, campo, detectado, invalido, deshabilitado }: {
+  etiqueta: string
+  clave: ClaveCampo
+  campo: Campo
+  detectado: string
+  invalido?: boolean
+  deshabilitado: boolean
+}) {
+  const poner = (c: Campo) => editar({ [clave]: c } as Partial<Borrador>)
+  const usarDetectado = () => poner({ estado: 'detectado', valor: '' })
+
+  if (campo.estado === 'editando') {
+    return (
+      <Stack gap="xs">
+        <Input label={etiqueta} value={campo.valor} invalid={invalido} disabled={deshabilitado}
+          onChange={v => poner({ estado: 'editando', valor: v })} />
+        <Row justify="between" align="center" gap="xs">
+          <Text size="xs" muted truncate>{detectado ? `Detectado: ${detectado}` : 'Sin valor detectado'}</Text>
+          <Button size="xs" variant="ghost" disabled={deshabilitado} onPress={usarDetectado}>Usar detectado</Button>
+        </Row>
+      </Stack>
+    )
+  }
+
+  const fijado = campo.estado === 'fijado'
+  return (
+    <Row justify="between" align="center" gap="xs">
+      <Stack gap="none">
+        <Text size="xs" muted>{etiqueta}</Text>
+        <Text size="sm" truncate>
+          {fijado ? campo.valor : detectado || '—'} <Text size="xs" muted>{fijado ? '(fijado)' : '(detectado)'}</Text>
+        </Text>
+      </Stack>
+      <Row gap="xs">
+        {fijado
+          ? <Button size="xs" variant="ghost" disabled={deshabilitado} onPress={usarDetectado}>Usar detectado</Button>
+          : null}
+        <Button size="xs" variant="outline" disabled={deshabilitado}
+          onPress={() => poner({ estado: 'editando', valor: fijado ? campo.valor : detectado })}>
+          {fijado ? 'Editar' : 'Cambiar'}
+        </Button>
+      </Row>
+    </Row>
   )
 }
 
