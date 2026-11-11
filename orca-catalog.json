@@ -5,6 +5,31 @@
   "owner": "psinet",
   "plugins": [
     {
+      "id": "psinet.azure-devops",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/MatiasPsinet/orca-plugins.git",
+        "ref": "main",
+        "path": "plugins/azure-devops"
+      },
+      "description": "Los work items del sprint y tus pull requests de Azure DevOps, con un solo Personal Access Token de solo lectura.",
+      "categories": ["panels"],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "commit": "cde6464d1f2b43b448bb407c9d53d7512a780d35",
+          "contentHash": "d864221fcfe186377ba74015e2ae7ada8d18851711be4bba886d014ee5ef50a0",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Azure DevOps",
+          "contributes": [
+            { "kind": "panels", "name": "Azure DevOps" }
+          ],
+          "capabilities": ["secrets:own", "settings:own"]
+        }
+      ]
+    },
+    {
       "id": "psinet.entorno-local",
       "source": {
         "kind": "git",
