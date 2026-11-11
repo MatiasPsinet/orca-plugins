@@ -32,8 +32,11 @@ sprint **Work Items → Read** y Mis PR **Code → Read**. Si al token guardado 
 necesita dice cuál y la otra sigue funcionando. Para agregarlo no hace falta crear otro token: edítalo en
 Azure DevOps (editar los permisos no cambia su valor) y presiona ⟳.
 
-El proyecto se elige en **Settings → Plugins → Azure DevOps** con su URL. Por defecto es
-`https://dev.azure.com/psinet-ti/Psinet-core-app`.
+En **Settings → Plugins → Azure DevOps** se eligen:
+
+- **Proyecto de Azure DevOps:** su URL. Por defecto `https://dev.azure.com/psinet-ti/Psinet-core-app`.
+- **Actualizar cada:** cada cuánto se vuelven a traer los PR y el sprint: 30 segundos, 1, 2 (por
+  defecto), 5, 10 o 30 minutos. El ⟳ del panel actualiza en el momento.
 
 ## Sección Sprint
 
@@ -55,7 +58,7 @@ Los filtros, el sprint, el equipo y qué secciones están abiertas se recuerdan 
 reiniciar Orca y aunque el token venza.
 
 **Encabezado.** Nombre del sprint, equipo, cuántos work items se ven de cuántos hay y hace cuánto se
-actualizó. Con el panel abierto se actualiza cada 2 minutos, igual que los PR, y con ⟳.
+actualizó. Con el panel abierto se actualiza solo según el ajuste "Actualizar cada", y con ⟳.
 
 ## Sección Mis PR
 
@@ -67,8 +70,8 @@ actualizó. Con el panel abierto se actualiza cada 2 minutos, igual que los PR, 
   con conflictos.
 - Si el PR es borrador o ya tiene conflictos con su rama destino.
 
-Al hacer clic en un PR (o en uno de la cola) se abre en el navegador. Se actualiza cada 2 minutos y con
-⟳.
+Al hacer clic en un PR (o en uno de la cola) se abre en el navegador. Se actualiza solo según el ajuste
+"Actualizar cada" (aunque el panel esté cerrado), y con ⟳.
 
 No muestra PR de otros en repos donde no tienes uno, ni los que te toca revisar, ni los completados.
 
@@ -96,7 +99,7 @@ formulario de `src/token.tsx` si falta el token. El contrato está en `src/proto
 - **Sprint**: `sprint.load` responde en el momento. Los errores (`no_token`, `token_invalid`,
   `azure_error`) viajan dentro de la respuesta (`{ ok: false, code, message }`), porque Orca convierte el
   `code` de un error lanzado en `action_failed`.
-- **Mis PR**: el worker consulta al activarse, cada 2 minutos y al guardar el token; el panel lee el último
+- **Mis PR**: el worker consulta al activarse, según el ajuste "Actualizar cada" y al guardar el token; el panel lee el último
   estado con `prs.get` y pide una consulta nueva con `prs.actualizar`.
 
 Un 401, un 203 o una redirección de Azure cuentan como token inválido o vencido, salvo que el mismo token

@@ -25,6 +25,7 @@ import {
   type HostError,
   type PanelContext
 } from 'orca'
+import { settings } from 'orca'
 import {
   ALL_ASSIGNMENTS,
   ALL_STATES,
@@ -41,6 +42,7 @@ import {
   type Filters
 } from './filters'
 import type { SprintData, WorkItem, WorkItemType } from './protocol'
+import { intervaloMs } from './intervalo'
 import { ahoraAtom, CARGANDO, ERROR_CARGA, estadoActualizacion } from './texto'
 
 // --- Estado persistido por Orca para el plugin ---
@@ -119,17 +121,36 @@ function openItem(item: WorkItem): void {
   })
 }
 
-/** Cada cuánto se vuelve a pedir el sprint con el panel abierto (lo mismo que los PR en el worker). */
-export const INTERVALO_SPRINT_MS = 120_000
-
+/**
+ * Con el panel abierto, el sprint se vuelve a pedir cada tanto según el ajuste "Actualizar cada" (el
+ * mismo que usan los PR en el worker). Un cambio en los ajustes reprograma y vuelve a pedir, por si
+ * cambió el proyecto.
+ */
 export function setup(_ctx: PanelContext): () => void {
-  void load()
-  // Sin token no hay nada que pedir; si está cargando, no se pisa el pedido en vuelo.
-  const timer = setInterval(() => {
+  let timer: ReturnType<typeof setInterval> | undefined
+  let activo = true
+  const tick = () => {
+    // Sin token no hay nada que pedir; si está cargando, no se pisa el pedido en vuelo.
     const status = read(statusAtom)
     if (status !== 'no_token' && status !== 'token_invalid' && status !== 'loading') void load()
-  }, INTERVALO_SPRINT_MS)
-  return () => clearInterval(timer)
+  }
+  const programar = async () => {
+    const ms = intervaloMs(await settings.get('intervalo').catch(() => undefined))
+    if (!activo) return
+    if (timer) clearInterval(timer)
+    timer = setInterval(tick, ms)
+  }
+  void load()
+  void programar()
+  const cambios = settings.onDidChange(() => {
+    void programar()
+    void load()
+  })
+  return () => {
+    activo = false
+    if (timer) clearInterval(timer)
+    cambios.dispose()
+  }
 }
 
 // --- Vista ---

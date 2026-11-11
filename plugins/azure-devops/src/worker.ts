@@ -2,12 +2,12 @@
 // PAT en secrets (secrets:own). El sprint y los PR usan el mismo token. Nunca lee tokens del disco.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { asResult, AzureClient, codeOf, failure, faltanAlGuardar, loadSprint, proyectoDelAjuste, TOKEN_INVALID_MESSAGE } from './azure'
+import { intervaloMs } from './intervalo'
 import { cargarMios } from './pull-requests'
 import type { EstadoPrs } from './protocol'
 import './protocol'
 
 export const TOKEN_KEY = 'azure-pat'
-const INTERVALO_PRS_MS = 120_000
 
 async function client(orca: OrcaWorkerApi): Promise<AzureClient> {
   const proyecto = proyectoDelAjuste(await orca.settings.get('proyecto').catch(() => ''))
@@ -91,15 +91,23 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: true as const }
   })
 
+  /** Vuelve a programar la consulta periódica con el intervalo del ajuste. */
+  const programar = async () => {
+    const ms = intervaloMs(await orca.settings.get('intervalo').catch(() => undefined))
+    if (timer) clearInterval(timer)
+    timer = setInterval(() => void consultarPrs(), ms)
+    // Que el intervalo no mantenga vivo el proceso por sí solo (p. ej. en los tests).
+    ;(timer as { unref?: () => void }).unref?.()
+  }
+
   orca.settings.onDidChange(() => {
     olvidar()
     void consultarPrs()
+    void programar()
   })
 
   void consultarPrs()
-  timer = setInterval(() => void consultarPrs(), INTERVALO_PRS_MS)
-  // Que el intervalo no mantenga vivo el proceso por sí solo (p. ej. en los tests).
-  ;(timer as { unref?: () => void }).unref?.()
+  void programar()
 }
 
 export function deactivate(): void {
