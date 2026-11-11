@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 2,
+  "id": "pull-requests",
+  "name": "Pull Requests",
+  "version": "0.1.0",
+  "description": "Tus pull requests activos en Azure DevOps: comentarios sin resolver y los PR de otros que están antes que el tuyo.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "prs",
+        "title": "PRs",
+        "icon": "check",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "settings": [
+      {
+        "key": "proyecto",
+        "title": "Proyecto de Azure DevOps",
+        "description": "URL del proyecto, por ejemplo https://dev.azure.com/mi-organizacion/MiProyecto. La credencial se toma de Git Credential Manager, la misma con la que clonas.",
+        "type": "string",
+        "default": ""
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    }
+  ]
+}

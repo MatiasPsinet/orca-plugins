@@ -5,6 +5,7 @@ Catálogo de plugins de Orca del equipo de desarrollo. Cada plugin vive en su pr
 ## Plugins disponibles
 
 - **Entorno Local** (`psinet.entorno-local`): detecta los repos y servicios de tu carpeta de desarrollo, muestra su salud y si están al día con `dev`, y permite reiniciar servicios y traer dev desde un panel. Ver su [README](plugins/entorno-local/README.md).
+- **Pull Requests** (`psinet.pull-requests`): tus PR activos en Azure DevOps, con sus comentarios sin resolver y los PR de otros que están antes que el tuyo. Ver su [README](plugins/pull-requests/README.md).
 
 ## Acceso
 
