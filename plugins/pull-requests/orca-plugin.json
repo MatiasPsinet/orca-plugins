@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "pull-requests",
   "name": "Pull Requests",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Tus pull requests activos en Azure DevOps: comentarios sin resolver y los PR de otros que están antes que el tuyo.",
   "engines": {
     "orca": ">=1.4.248"

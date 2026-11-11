@@ -1,11 +1,29 @@
 import {
   Badge, Button, Callout, EmptyState, Link, Row, Separator, Spinner, Stack, Text,
-  atom, plugin, read, set,
+  atom, plugin, read, set, update,
 } from 'orca'
 import type { EstadoPrs, PrMio } from './protocol'
 import './protocol'
 
 const estado = atom<EstadoPrs | null>(null)
+/** PR con los comentarios desplegados en el panel. */
+const desplegados = atom<number[]>([])
+
+const MAX_LINEAS = 6
+const MAX_ANCHO = 64
+
+/**
+ * Los tooltips de Orca crecen con el texto (no se les puede fijar ancho) y uno largo tapaba media
+ * pantalla: se recorta a pocas líneas cortas y el resto se ve con un clic.
+ */
+export function tooltipCorto(texto: string, pista = 'clic para ver todo'): string {
+  const lineas = texto.split('\n').filter((l, i, todas) => l.trim() || (i > 0 && todas[i - 1].trim()))
+  const corta = (l: string) => (l.length > MAX_ANCHO ? `${l.slice(0, MAX_ANCHO - 1)}…` : l)
+  const recortadas = lineas.some(l => l.length > MAX_ANCHO)
+  if (lineas.length <= MAX_LINEAS) return recortadas ? [...lineas.map(corta), `(${pista})`].join('\n') : lineas.join('\n')
+  const visibles = lineas.slice(0, MAX_LINEAS - 1).map(corta)
+  return [...visibles, `…y ${lineas.length - visibles.length} líneas más (${pista})`].join('\n')
+}
 
 const INTERVALO_QUIETO_MS = 30_000
 const INTERVALO_OCUPADO_MS = 2_000
@@ -59,8 +77,13 @@ async function actualizar() {
   await leer()
 }
 
+function alternar(id: number) {
+  update(desplegados, ids => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]))
+}
+
 function FilaPr({ pr }: { pr: PrMio }) {
   const n = pr.pendientes.length
+  const abierto = read(desplegados).includes(pr.id)
   return (
     <Stack gap="xs">
       <Row gap="xs" align="center" wrap>
@@ -72,14 +95,26 @@ function FilaPr({ pr }: { pr: PrMio }) {
       <Link onPress={() => abrir(pr.url)}>{pr.titulo}</Link>
       <Text size="xs" muted truncate>{pr.origen} → {pr.destino} · {haceCuanto(pr.creado)}</Text>
       <Row gap="xs" align="center" wrap>
-        <Button size="xs" variant="ghost" tone={n ? 'warning' : 'neutral'} tooltip={detalleComentarios(pr)}
-          onPress={() => abrir(pr.url)}>
+        <Button size="xs" variant="ghost" tone={n ? 'warning' : 'neutral'} disabled={!n}
+          tooltip={n ? tooltipCorto(detalleComentarios(pr), abierto ? 'clic para ocultar' : 'clic para ver todo') : undefined}
+          onPress={() => alternar(pr.id)}>
           {n ? `💬 ${n} sin resolver` : '💬 Sin pendientes'}
         </Button>
         {pr.cola.length
           ? <Text size="xs" muted>⏳ {pr.cola.length === 1 ? '1 PR antes que el tuyo' : `${pr.cola.length} PR antes que el tuyo`}</Text>
           : <Text size="xs" muted>Primero en la cola</Text>}
       </Row>
+      {abierto && n ? (
+        <Stack gap="xs">
+          {pr.pendientes.map(h => (
+            <Text size="xs">
+              <Text size="xs" weight="semibold">{h.autor}</Text>: {h.extracto}
+              {h.respuestas ? <Text size="xs" muted> · {h.respuestas} {h.respuestas === 1 ? 'respuesta' : 'respuestas'}</Text> : null}
+            </Text>
+          ))}
+          <Link onPress={() => abrir(pr.url)}>Abrir el PR para responder</Link>
+        </Stack>
+      ) : null}
       {pr.cola.map(otro => (
         <Row gap="xs" align="center">
           <Text size="xs" muted>·</Text>

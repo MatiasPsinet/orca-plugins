@@ -274,18 +274,54 @@ export function fechaCorta(ms: number): string {
 /** El reporte quedó atrás del estado: la automatización revisó después y no había nada nuevo que contar. */
 export const reporteViejo = (s: RepoSnapshot) => !!s.reporteEn && s.reporteEn < s.actualizadoEn - 60_000
 
-type Valor = { texto: string; alerta: boolean; detalle: string }
+type Valor = { texto: string; nombre: string; alerta: boolean; detalle: string }
 
 export function valores(f: RepoRow): Valor[] {
   return [
-    { texto: `Mod ${f.sinCommit > 0 ? f.sinCommit : '–'}`, alerta: false, detalle: f.detalle.sinCommit },
-    { texto: `Atr ${f.atraso > 0 ? `⚠ ${f.atraso}` : '–'}`, alerta: f.atraso > 0, detalle: f.detalle.atraso },
+    { texto: `Mod ${f.sinCommit > 0 ? f.sinCommit : '–'}`, nombre: 'cambios sin commit', alerta: false, detalle: f.detalle.sinCommit },
+    { texto: `Atr ${f.atraso > 0 ? `⚠ ${f.atraso}` : '–'}`, nombre: 'atraso con dev', alerta: f.atraso > 0, detalle: f.detalle.atraso },
     {
       texto: `BD ${f.pendientesBd === null ? '–' : f.pendientesBd > 0 ? `⚠ ${f.pendientesBd}` : '✓'}`,
+      nombre: 'base de datos',
       alerta: (f.pendientesBd ?? 0) > 0,
       detalle: f.detalle.bd,
     },
   ]
+}
+
+const MAX_LINEAS = 6
+const MAX_ANCHO = 64
+
+/**
+ * Los tooltips de Orca crecen con el texto (no se les puede fijar ancho) y uno largo tapaba media
+ * pantalla: se recorta a pocas líneas cortas y el resto se ve con un clic.
+ */
+export function tooltipCorto(texto: string, pista = 'clic para ver todo'): string {
+  const lineas = texto.split('\n').filter((l, i, todas) => l.trim() || (i > 0 && todas[i - 1].trim()))
+  const corta = (l: string) => (l.length > MAX_ANCHO ? `${l.slice(0, MAX_ANCHO - 1)}…` : l)
+  const recortadas = lineas.some(l => l.length > MAX_ANCHO)
+  if (lineas.length <= MAX_LINEAS) return recortadas ? [...lineas.map(corta), `(${pista})`].join('\n') : lineas.join('\n')
+  const visibles = lineas.slice(0, MAX_LINEAS - 1).map(corta)
+  return [...visibles, `…y ${lineas.length - visibles.length} líneas más (${pista})`].join('\n')
+}
+
+/** El detalle completo de un valor de Repos, debajo de la lista, donde el texto largo sí cabe. */
+const detalleAbierto = atom<{ titulo: string; texto: string } | null>(null)
+const verDetalle = (titulo: string, texto: string) => set(detalleAbierto, { titulo, texto })
+
+function DetalleRepo() {
+  const d = read(detalleAbierto)
+  if (!d) return null
+  return (
+    <Callout tone="neutral" title={capitalizar(d.titulo)}>
+      <Stack gap="xs">
+        {d.texto.split('\n').map(l => (l.trim() ? <Text size="sm">{l}</Text> : <Text size="xs"> </Text>))}
+        <Row justify="end">
+          <Button size="xs" variant="ghost" onPress={() => set(detalleAbierto, null)}>Cerrar</Button>
+        </Row>
+      </Stack>
+    </Callout>
+  )
 }
 
 export function pasosTraerDev(plan: PlanTraerDev): string {
@@ -510,7 +546,7 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
               e.lote ? 'Espera a que termine el que está en curso'
                 : e.actualizandoRepos ? 'Espera a que termine la actualización'
                   : reiniciando ? `${fila.repo} se está reiniciando`
-                    : pasosTraerDev(fila.traerDev)
+                    : tooltipCorto(pasosTraerDev(fila.traerDev))
             }
             size="sm"
             variant="ghost"
@@ -524,8 +560,8 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
             size="xs"
             variant="ghost"
             tone={v.alerta ? 'warning' : 'neutral'}
-            tooltip={v.detalle}
-            onPress={abrirReporte}
+            tooltip={tooltipCorto(v.detalle)}
+            onPress={() => verDetalle(`${fila.repo}: ${v.nombre}`, v.detalle)}
           >
             {v.texto}
           </Button>
@@ -653,7 +689,7 @@ export default function Panel() {
               size="xs"
               variant="outline"
               tone="warning"
-              tooltip={`Trae dev uno a uno en este orden:\n${pendientesTraer.map((f, i) => `${i + 1}. ${f.repo}`).join('\n')}`}
+              tooltip={tooltipCorto(`Trae dev uno a uno: ${pendientesTraer.map(f => f.repo).join(', ')}`)}
               disabled={bloqueado || sinRaiz}
               onPress={() => traer(pendientesTraer)}
             >
@@ -692,6 +728,7 @@ export default function Panel() {
       {data ? (
         <Stack gap="sm">
           {data.filas.map(f => <FilaRepo fila={f} />)}
+          <DetalleRepo />
           <AvisoCallout aviso={e.avisoRepos} />
         </Stack>
       ) : sinRaiz ? null : (

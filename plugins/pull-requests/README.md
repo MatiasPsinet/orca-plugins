@@ -2,7 +2,7 @@
 
 Un panel con tus pull requests activos en Azure DevOps y lo único que suele importar mientras esperas que se mergeen:
 
-- **Comentarios sin resolver**: cuántos hilos de comentarios de personas siguen abiertos. Al pasar el mouse se ve quién comentó y un extracto; los votos y las actualizaciones automáticas no cuentan.
+- **Comentarios sin resolver**: cuántos hilos de comentarios de personas siguen abiertos. Al pasar el mouse se ve un resumen de quién comentó, y con un clic se despliegan todos bajo el PR; los votos y las actualizaciones automáticas no cuentan.
 - **La cola**: los PR de otras personas que están activos en el mismo repo, hacia la misma rama y creados antes que el tuyo, del más antiguo al más nuevo. Si se mergean primero, el tuyo puede quedar con conflictos.
 - Si el PR es borrador o ya tiene conflictos con su rama destino.
 

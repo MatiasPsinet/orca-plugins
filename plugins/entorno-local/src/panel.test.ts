@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { ajusteDesdeBorrador, paraTraer, resumenRepos, resumenServicios } from './panel'
+import { ajusteDesdeBorrador, paraTraer, resumenRepos, resumenServicios, tooltipCorto } from './panel'
 import type { EstadoServicios, RepoRow } from './protocol'
 
 const fila = (repo: string, traer: boolean): RepoRow => ({
@@ -78,4 +78,16 @@ test('escribir el mismo valor detectado no lo deja fijado', () => {
   assert.equal(igual.puerto, undefined)
   const vacio = ajusteDesdeBorrador({ ...sinCambios, arranque: { estado: 'editando', valor: '  ' } }, detectado)
   assert.equal(vacio.arranque, undefined)
+})
+
+test('el tooltip queda en pocas líneas cortas y avisa que hay más', () => {
+  assert.equal(tooltipCorto('Línea corta\nOtra'), 'Línea corta\nOtra')
+  const largo = Array.from({ length: 10 }, (_, i) => `• commit ${i}`).join('\n')
+  const corto = tooltipCorto(largo).split('\n')
+  assert.equal(corto.length, 6)
+  assert.equal(corto[5], '…y 5 líneas más (clic para ver todo)')
+  const ancho = tooltipCorto('x'.repeat(100)).split('\n')
+  assert.equal(ancho[0].length, 64)
+  assert.ok(ancho[0].endsWith('…'))
+  assert.equal(ancho[1], '(clic para ver todo)')
 })
