@@ -26,6 +26,8 @@ export type RepoRow = {
 
 export type RepoSnapshot = {
   actualizadoEn: number
+  /** Cuándo se escribió Sync/reporte.md; el agente solo lo reescribe si hay novedades. */
+  reporteEn?: number | null
   filas: RepoRow[]
   avisos: string[]
 }

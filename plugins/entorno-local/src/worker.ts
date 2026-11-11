@@ -34,7 +34,8 @@ async function leerSnapshot(carpetasVisibles: string[]) {
   try {
     const [json, info] = await Promise.all([readFile(estadoPath(), 'utf8'), stat(estadoPath())])
     const snapshot = parseSnapshot(json, info.mtimeMs)
-    return { ...snapshot, filas: snapshot.filas.filter(f => carpetasVisibles.includes(f.carpeta)) }
+    const reporte = await stat(`${carpetaRaiz()}\\${REPORTE_RELATIVO.replace('/', '\\')}`).catch(() => null)
+    return { ...snapshot, reporteEn: reporte?.mtimeMs ?? null, filas: snapshot.filas.filter(f => carpetasVisibles.includes(f.carpeta)) }
   } catch {
     return null
   }
@@ -735,7 +736,20 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return 'Reporte de sincronización abierto'
   })
   void refresh()
-  timer = setInterval(() => void refresh(), INTERVAL_MS)
+  // El estado también lo escribe la automatización de Orca (o el script a mano): si cambió, el panel recarga.
+  let mtimeEstado: number | null = null
+  const vigilarEstado = async () => {
+    if (!carpetaRaiz()) return
+    const info = await stat(estadoPath()).catch(() => null)
+    if (!info) return
+    if (mtimeEstado !== null && info.mtimeMs !== mtimeEstado) versionRepos++
+    mtimeEstado = info.mtimeMs
+  }
+  void raizLista.then(vigilarEstado)
+  timer = setInterval(() => {
+    void refresh()
+    void vigilarEstado()
+  }, INTERVAL_MS)
 }
 
 export function deactivate(): void {

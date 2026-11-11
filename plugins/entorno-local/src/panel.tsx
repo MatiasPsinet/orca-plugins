@@ -264,6 +264,16 @@ export function haceCuanto(at: number, ahora = Date.now()): string {
 
 const capitalizar = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1)
 
+const dos = (n: number) => String(n).padStart(2, '0')
+/** "10/11 14:01", en la hora local del equipo. */
+export function fechaCorta(ms: number): string {
+  const f = new Date(ms)
+  return `${dos(f.getDate())}/${dos(f.getMonth() + 1)} ${dos(f.getHours())}:${dos(f.getMinutes())}`
+}
+
+/** El reporte quedó atrás del estado: la automatización revisó después y no había nada nuevo que contar. */
+export const reporteViejo = (s: RepoSnapshot) => !!s.reporteEn && s.reporteEn < s.actualizadoEn - 60_000
+
 type Valor = { texto: string; alerta: boolean; detalle: string }
 
 export function valores(f: RepoRow): Valor[] {
@@ -692,7 +702,21 @@ export default function Panel() {
         />
       )}
 
-      <Button icon="file-text" variant="ghost" onPress={abrirReporte}>Abrir reporte completo</Button>
+      {data?.reporteEn ? (
+        <Stack gap="xs">
+          <Button icon="file-text" variant="ghost" onPress={abrirReporte}>
+            Abrir reporte ({fechaCorta(data.reporteEn)})
+          </Button>
+          {reporteViejo(data) ? (
+            <Text size="xs" muted>
+              Es anterior al último estado ({fechaCorta(data.actualizadoEn)}): se reescribe solo cuando hay novedades,
+              así que lo que diga puede estar ya resuelto.
+            </Text>
+          ) : null}
+        </Stack>
+      ) : (
+        <Button icon="file-text" variant="ghost" onPress={abrirReporte}>Abrir reporte completo</Button>
+      )}
       </Stack>
       </Collapsible>
     </Stack>
