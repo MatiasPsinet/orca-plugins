@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
-import { armarMio, colaDe, hilosPendientes, leerCredencial, leerProyecto, urlPr } from './azure'
-import type { HiloApi, PrApi } from './azure'
+import { armarMio, colaDe, hilosPendientes, urlPr } from './pull-requests'
+import type { HiloApi, PrApi } from './pull-requests'
 
 const BASE = 'https://dev.azure.com/org'
 
@@ -13,21 +13,6 @@ const pr = (id: number, autor: string, repo: string, creado: string, destino = '
   targetRefName: destino,
   createdBy: { id: autor, displayName: autor === 'yo' ? 'Yo' : `Persona ${autor}` },
   repository: { id: repo, name: repo },
-})
-
-test('lee la URL del proyecto aunque venga con comillas o barra final', () => {
-  assert.deepEqual(leerProyecto('"https://dev.azure.com/psinet-ti/Psinet-core-app/"'), {
-    base: 'https://dev.azure.com/psinet-ti', org: 'psinet-ti', proyecto: 'Psinet-core-app',
-  })
-  assert.equal(leerProyecto('https://github.com/x/y'), null)
-  assert.equal(leerProyecto(''), null)
-})
-
-test('lee la credencial que entrega git credential fill', () => {
-  assert.deepEqual(leerCredencial('protocol=https\nhost=dev.azure.com\nusername=PersonalAccessToken\npassword=abc=def\n'), {
-    usuario: 'PersonalAccessToken', secreto: 'abc=def',
-  })
-  assert.equal(leerCredencial('protocol=https\nhost=dev.azure.com\n'), null)
 })
 
 test('la cola son los PR de otros, mismo repo y destino, creados antes que el mío', () => {

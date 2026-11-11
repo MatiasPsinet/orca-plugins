@@ -1,0 +1,41 @@
+{
+  "manifestVersion": 2,
+  "id": "azure-devops",
+  "name": "Azure DevOps",
+  "version": "0.1.0",
+  "description": "Los work items del sprint y tus pull requests de Azure DevOps, con un solo Personal Access Token de solo lectura.",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "azure-devops",
+        "title": "Azure DevOps",
+        "icon": "flag",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "settings": [
+      {
+        "key": "proyecto",
+        "title": "Proyecto de Azure DevOps",
+        "description": "URL del proyecto, por ejemplo https://dev.azure.com/mi-organizacion/MiProyecto. El token se pega en el panel.",
+        "type": "string",
+        "default": "https://dev.azure.com/psinet-ti/Psinet-core-app"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "settings:own"
+    }
+  ]
+}

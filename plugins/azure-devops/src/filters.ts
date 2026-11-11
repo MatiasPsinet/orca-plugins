@@ -81,6 +81,3 @@ export function assignmentCounts(
     others: base.filter((item) => classifyAssignment(item, me) === 'others').length
   }
 }
-
-export const workItemUrl = (id: number | string): string =>
-  `https://dev.azure.com/psinet-ti/Psinet-core-app/_workitems/edit/${id}`

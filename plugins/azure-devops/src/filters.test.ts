@@ -8,21 +8,20 @@ import {
   filterItems,
   stateCounts,
   stateOptions,
-  toggle,
-  workItemUrl
+  toggle
 } from './filters'
 import type { Identity, WorkItem } from './protocol'
 
 const me: Identity = { id: 'me-id', name: 'Yo', email: 'yo@psinet.test' }
 const otro: Identity = { id: 'otro-id', name: 'Otro', email: 'otro@psinet.test' }
 
-const items: WorkItem[] = [
+const items: WorkItem[] = ([
   { id: 1, title: 'Mía por id', type: 'User Story', state: 'Active', assignedTo: { ...me, email: '' } },
   { id: 2, title: 'Mía por correo', type: 'Bug', state: 'New', assignedTo: { id: '', name: 'Yo', email: 'YO@psinet.test' } },
   { id: 3, title: 'Sin asignar', type: 'User Story', state: 'New', assignedTo: null },
   { id: 4, title: 'De otro', type: 'Bug', state: 'Active', assignedTo: otro },
   { id: 5, title: 'Otra de otro', type: 'User Story', state: 'Closed', assignedTo: otro }
-]
+] as Omit<WorkItem, 'url'>[]).map((item) => ({ ...item, url: '' }))
 
 const ids = (list: WorkItem[]) => list.map((i) => i.id)
 
@@ -83,8 +82,4 @@ test('cuenta por chip respetando tipo y estado', () => {
     unassigned: 1,
     others: 1
   })
-})
-
-test('arma la URL del work item', () => {
-  assert.equal(workItemUrl(42), 'https://dev.azure.com/psinet-ti/Psinet-core-app/_workitems/edit/42')
 })

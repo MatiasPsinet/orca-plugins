@@ -1,0 +1,123 @@
+# Azure DevOps
+
+Un panel (ícono de bandera) con tus pull requests y el sprint de Azure DevOps en la misma pantalla, cada
+uno en una sección plegable, con un solo Personal Access Token de solo lectura:
+
+- **Mis PR**: tus pull requests activos, sus comentarios sin resolver y los PR de otros que están antes
+  que el tuyo.
+- **Sprint**: los work items del sprint, historias (Product Backlog Item) y bugs, filtrados para ver lo
+  tuyo y lo que está sin asignar.
+
+Cada sección muestra un resumen en su encabezado (comentarios sin resolver, PR con conflictos, cuántos
+work items se ven), así que plegadas ocupan una línea. Arriba, ⟳ actualiza las dos y 🗑 borra el token.
+
+Reemplaza a los plugins **Azure Sprint** y **Pull Requests**, que se conectaban cada uno a su manera y
+ya no están en el catálogo. Si tenías alguno instalado, desinstálalo con
+`orca plugin uninstall psinet.azure-sprint` o `orca plugin uninstall psinet.pull-requests`.
+
+## Configurar
+
+1. Crea un Personal Access Token en Azure DevOps (**User settings → Personal access tokens → New
+   Token**):
+   - **Organization:** solo la del proyecto (`psinet-ti`), no "All accessible organizations".
+   - **Scopes:** "Custom defined" y marca únicamente **Work Items → Read** y **Code → Read**. Con eso el
+     token no puede modificar nada: ni work items, ni código, ni PR.
+   - **Expiration:** corta (30 o 90 días). Cuando vence, el panel lo avisa y pide uno nuevo.
+2. Abre el panel **Azure DevOps**, pega el token y presiona **Guardar token**. Antes de guardarlo se
+   comprueba contra Azure que sea válido y que tenga los dos permisos; si falta alguno, dice cuál.
+
+El token se guarda cifrado en los secretos de Orca de tu equipo y solo se envía a `dev.azure.com`. Se
+borra con el botón 🗑, y se puede revocar en cualquier momento desde Azure DevOps. Cada sección usa un permiso: el
+sprint **Work Items → Read** y Mis PR **Code → Read**. Si al token guardado le falta uno, la sección que lo
+necesita dice cuál y la otra sigue funcionando. Para agregarlo no hace falta crear otro token: edítalo en
+Azure DevOps (editar los permisos no cambia su valor) y presiona ⟳.
+
+El proyecto se elige en **Settings → Plugins → Azure DevOps** con su URL. Por defecto es
+`https://dev.azure.com/psinet-ti/Psinet-core-app`.
+
+## Sección Sprint
+
+**Lista.** Cada item en dos líneas: ícono (📖 historia / 🐞 bug) y título, y debajo
+`#id · estado · asignado`. Clic abre el item en Azure DevOps.
+
+**Filtros.** La sección "Filtros" está plegada por defecto y muestra un resumen en una línea. Adentro:
+
+- **Tipo:** User Story y Bug, ambos activos por defecto. "User Story" incluye los Product Backlog
+  Item, que es como se llaman las historias en el proceso Scrum del proyecto.
+- **Asignación:** Mías, Sin asignar y Otros, con su cantidad entre paréntesis; por defecto Mías + Sin
+  asignar. "Mías" sale de la identidad del token.
+- **Estado:** selección múltiple con la cantidad de cada uno (`Testing (4)`) y "Todos" (por defecto).
+- **Sprint:** por defecto sigue el sprint actual; si eliges otro, queda fijo hasta que vuelvas a
+  "Seguir el sprint actual".
+- **Equipo:** si el proyecto tiene más de uno. Al cambiarlo se vuelve al sprint actual.
+
+Los filtros, el sprint, el equipo y qué secciones están abiertas se recuerdan al cerrar el panel, al
+reiniciar Orca y aunque el token venza.
+
+**Encabezado.** Nombre del sprint, equipo y cuántos work items se ven de cuántos hay.
+
+## Sección Mis PR
+
+- **Comentarios sin resolver**: cuántos hilos de comentarios de personas siguen abiertos. Al pasar el
+  mouse se ve un resumen de quién comentó, y con un clic se despliegan todos bajo el PR; los votos y las
+  actualizaciones automáticas no cuentan.
+- **La cola**: los PR de otras personas que están activos en el mismo repo, hacia la misma rama y
+  creados antes que el tuyo, del más antiguo al más nuevo. Si se mergean primero, el tuyo puede quedar
+  con conflictos.
+- Si el PR es borrador o ya tiene conflictos con su rama destino.
+
+Al hacer clic en un PR (o en uno de la cola) se abre en el navegador. Se actualiza cada 2 minutos y con
+⟳.
+
+No muestra PR de otros en repos donde no tienes uno, ni los que te toca revisar, ni los completados.
+
+## Permisos que pide
+
+- **Guardar secretos propios** (`secrets:own`): el token, cifrado.
+- **Leer y cambiar sus propios ajustes** (`settings:own`): la URL del proyecto.
+
+Además corre su propio código en tu equipo (`trusted-worker`): es el que llama a la API de Azure
+DevOps, porque los paneles no tienen red. No lee archivos, no ejecuta programas y no usa la credencial
+de Git. Los links se abren con el navegador a través de Orca.
+
+## Limitaciones
+
+- El sprint solo muestra los items cuyo sprint es exactamente el elegido, no los de sub-sprints.
+- No muestra otros tipos del sprint (Spike, Task, Impediment…).
+
+## Cómo funciona
+
+El worker (`src/worker.ts`) hace todas las llamadas HTTP con el cliente de `src/azure.ts`; la lógica de
+los PR está en `src/pull-requests.ts`. El panel (`src/panel.tsx`) junta las dos secciones
+(`src/prs.tsx`, `src/sprint.tsx`), que le piden los datos al worker con `plugin.request`, y muestra el
+formulario de `src/token.tsx` si falta el token. El contrato está en `src/protocol.ts`.
+
+- **Sprint**: `sprint.load` responde en el momento. Los errores (`no_token`, `token_invalid`,
+  `azure_error`) viajan dentro de la respuesta (`{ ok: false, code, message }`), porque Orca convierte el
+  `code` de un error lanzado en `action_failed`.
+- **Mis PR**: el worker consulta al activarse, cada 2 minutos y al guardar el token; el panel lee el último
+  estado con `prs.get` y pide una consulta nueva con `prs.actualizar`.
+
+Un 401, un 203 o una redirección de Azure cuentan como token inválido o vencido, salvo que el mismo token
+sí logre identificarse con `connectionData`: entonces lo que falta es un permiso, y se dice cuál (un 403
+también se trata así). Al guardar el token se prueban `wit/workitemtypes` y `git/repositories` para avisar
+de una vez qué permisos le faltan.
+
+Endpoints (Basic auth con usuario vacío): `connectionData`, `projects/{p}` (equipo por defecto),
+`projects/{p}/teams`, `{team}/_apis/work/teamsettings/iterations`, `wit/wiql` (ids del sprint por
+`IterationPath`), `wit/workitemsbatch`, `git/pullrequests` y `git/repositories/{r}/pullRequests/{id}/threads`.
+
+Los filtros son atoms con `persist: 'plugin'`. No se usa `persist: 'storage'` porque en Orca 1.4.251
+un atom así solo conservaba su primera escritura.
+
+## Desarrollo
+
+Desde esta carpeta:
+
+```sh
+orca plugin types .
+npx -p typescript tsc -p .
+orca plugin test .     # filtros, cliente, worker (fetch simulado) y el panel
+orca plugin check .    # escenarios en src/panel.check.ts
+orca plugin dev watch .
+```
