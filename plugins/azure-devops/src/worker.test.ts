@@ -48,6 +48,8 @@ function happyAzure(url: string, method: string): Route {
         ]
       }
     }
+  if (url.includes('/_apis/wit/workitemtypes?')) return { body: { value: [] } }
+  if (url.includes('/_apis/git/repositories?')) return { body: { value: [] } }
   if (url.includes('/_apis/git/pullrequests?'))
     return {
       body: {
@@ -254,5 +256,35 @@ test('si al token le falta Work Items → Read, el sprint lo dice', async () => 
   const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'solo-code' } }) })
   const result = await worker.request('sprint.load', { teamId: null, iterationId: null })
   assert.ok(!result.ok && result.code === 'azure_error' && /Work Items → Read/.test(result.message))
+  await worker.deactivate()
+})
+
+test('token.save no guarda un token sin los permisos y dice cuál falta', async () => {
+  const host = mockHost()
+  const worker = await mountWorker(main, { host })
+
+  fakeAzure((url, method) => (url.includes('/_apis/git/') ? { status: 401 } : happyAzure(url, method)))
+  const sinCode = await worker.request('token.save', { token: 'solo-work-items' })
+  assert.ok(!sinCode.ok && /le falta el permiso Code → Read\./.test(sinCode.message), JSON.stringify(sinCode))
+  assert.ok(!sinCode.ok && /editarlo no cambia su valor/.test(sinCode.message))
+
+  fakeAzure((url, method) => (url.includes('/_apis/wit/') ? { status: 403, body: { message: 'TF400813' } } : happyAzure(url, method)))
+  const sinWork = await worker.request('token.save', { token: 'solo-code' })
+  assert.ok(!sinWork.ok && /le falta el permiso Work Items → Read\./.test(sinWork.message), JSON.stringify(sinWork))
+
+  fakeAzure((url, method) => (url.includes('/_apis/wit/') || url.includes('/_apis/git/') ? { status: 401 } : happyAzure(url, method)))
+  const sinNada = await worker.request('token.save', { token: 'sin-permisos' })
+  assert.ok(!sinNada.ok && /Work Items → Read y Code → Read/.test(sinNada.message), JSON.stringify(sinNada))
+
+  assert.deepEqual(host.data().secrets, {})
+  await worker.deactivate()
+})
+
+test('un 403 al leer los PR también se explica como permiso faltante', async () => {
+  fakeAzure((url, method) => (url.includes('/_apis/git/') ? { status: 403 } : happyAzure(url, method)))
+  const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' } }) })
+  const prs = await prsListos(worker)
+  assert.equal(prs.estado, 'error')
+  assert.match(prs.error ?? '', /le falta el permiso Code → Read.*basta con ⟳/)
   await worker.deactivate()
 })

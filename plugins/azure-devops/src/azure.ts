@@ -46,6 +46,25 @@ export function failure(code: ErrorCode, message: string): Error & { code: Error
   return Object.assign(new Error(message), { code })
 }
 
+/** El permiso del PAT que usa cada sección. */
+export const PERMISO_SPRINT = 'Work Items → Read'
+export const PERMISO_PRS = 'Code → Read'
+
+const DONDE_EDITAR =
+  'En Azure DevOps (User settings → Personal access tokens), edita el token y márcalo; editarlo no cambia su valor'
+
+/** Para el formulario: el token no se guarda hasta que tenga todo lo que falta. */
+export const faltanAlGuardar = (faltan: readonly string[]): string =>
+  `Al token le falta el permiso ${faltan.join(' y ')}. ${DONDE_EDITAR}, así que después vuelve a guardarlo aquí.`
+
+/** Para una sección: el token ya está guardado, basta con agregarle el permiso y actualizar. */
+export const faltaEnUso = (permiso: string): string =>
+  `Al token le falta el permiso ${permiso}. ${DONDE_EDITAR}, así que después basta con ⟳.`
+
+/** Un 401/203/redirección (token_invalid) o un 403: Azure no dejó leer eso con este token. */
+const sinAcceso = (error: unknown): boolean =>
+  codeOf(error) === 'token_invalid' || (error as { forbidden?: boolean } | null)?.forbidden === true
+
 export const codeOf = (error: unknown): ErrorCode | undefined => (error as { code?: ErrorCode } | null)?.code
 
 /** Convierte lo que lance `run` en una respuesta `ok: false` con su código. */
@@ -100,7 +119,9 @@ export class AzureClient {
       const detail = await res.text().catch(() => '')
       const message = safeMessage(detail)
       if (res.status === 403) {
-        throw failure('azure_error', `Sin permisos en Azure DevOps (403)${message ? `: ${message}` : ''}`)
+        throw Object.assign(failure('azure_error', `Sin permisos en Azure DevOps (403)${message ? `: ${message}` : ''}`), {
+          forbidden: true
+        })
       }
       throw failure('azure_error', `Azure DevOps respondió ${res.status}${message ? `: ${message}` : ''}`)
     }
@@ -125,6 +146,23 @@ export class AzureClient {
       name: user.providerDisplayName ?? user.customDisplayName ?? '',
       email: user.properties?.Account?.$value ?? ''
     }
+  }
+
+  /**
+   * Los permisos que el token no tiene, de los que necesitan las dos secciones. Prueba una lectura
+   * barata de cada uno; un error que no sea de acceso (red, proyecto mal escrito) no cuenta como falta.
+   */
+  async permisosFaltantes(): Promise<string[]> {
+    const probar = (ruta: string, permiso: string) =>
+      this.call(ruta).then(
+        () => null,
+        (error) => (sinAcceso(error) ? permiso : null)
+      )
+    const faltan = await Promise.all([
+      probar(`${this.p}/_apis/wit/workitemtypes?${API}`, PERMISO_SPRINT),
+      probar(`${this.p}/_apis/git/repositories?${API}`, PERMISO_PRS)
+    ])
+    return faltan.filter((p): p is string => p !== null)
   }
 
   async defaultTeamId(): Promise<string | null> {
@@ -179,23 +217,20 @@ export class AzureClient {
 }
 
 /**
- * Corre `run` y, si Azure rechaza el token pero el mismo token sí sirve para identificarse, el
- * problema no es que esté vencido sino que le falta el permiso `permiso` (p. ej. "Code → Read").
+ * Corre `run` y, si Azure no deja leer (401, 203 o 403) pero el mismo token sí sirve para
+ * identificarse, el problema no es que esté vencido sino que le falta el permiso `permiso`.
  */
 export async function conPermiso<T>(client: AzureClient, permiso: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
-    if (codeOf(error) !== 'token_invalid') throw error
+    if (!sinAcceso(error)) throw error
     const identificado = await client.me().then(
       () => true,
       () => false
     )
     if (!identificado) throw error
-    throw failure(
-      'azure_error',
-      `El token no tiene permiso ${permiso}. Crea uno con Work Items → Read y Code → Read y pégalo con 🗑 → Guardar token.`
-    )
+    throw failure('azure_error', faltaEnUso(permiso))
   }
 }
 
@@ -215,7 +250,7 @@ export function pickTeam(teams: readonly Team[], wanted: string | null, defaultT
 }
 
 export async function loadSprint(client: AzureClient, query: SprintQuery): Promise<SprintData> {
-  return conPermiso(client, 'Work Items → Read', async () => {
+  return conPermiso(client, PERMISO_SPRINT, async () => {
     const [me, teams, defaultTeamId] = await Promise.all([client.me(), client.teams(), client.defaultTeamId()])
     const team = pickTeam(teams, query.teamId, defaultTeamId)
     if (!team) throw failure('azure_error', `El proyecto ${client.proyecto.proyecto} no tiene equipos visibles con este token.`)

@@ -80,7 +80,7 @@ export default defineCheck({
   faltaPermisoCode: {
     requests: {
       'sprint.load': sprintOk,
-      'prs.get': () => prs({ estado: 'error', mios: [], error: 'El token no tiene permiso Code → Read. Crea uno con Work Items → Read y Code → Read y pégalo con 🗑 → Guardar token.' })
+      'prs.get': () => prs({ estado: 'error', mios: [], error: 'Al token le falta el permiso Code → Read. En Azure DevOps (User settings → Personal access tokens), edita el token y márcalo; editarlo no cambia su valor, así que después basta con ⟳.' })
     }
   },
   errorAzure: {

@@ -1,7 +1,7 @@
 // Worker del plugin: hace las llamadas HTTP a Azure DevOps (los paneles no tienen red) y guarda el
 // PAT en secrets (secrets:own). El sprint y los PR usan el mismo token. Nunca lee tokens del disco.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { asResult, AzureClient, codeOf, failure, loadSprint, proyectoDelAjuste, TOKEN_INVALID_MESSAGE } from './azure'
+import { asResult, AzureClient, codeOf, failure, faltanAlGuardar, loadSprint, proyectoDelAjuste, TOKEN_INVALID_MESSAGE } from './azure'
 import { cargarMios } from './pull-requests'
 import type { EstadoPrs } from './protocol'
 import './protocol'
@@ -71,8 +71,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     asResult(async () => {
       const value = token.trim()
       if (!value) throw failure('token_invalid', 'Pega un token antes de guardar.')
-      // Solo se guarda si Azure lo acepta.
-      await new AzureClient(value, proyectoDelAjuste(await orca.settings.get('proyecto').catch(() => ''))).me()
+      // Solo se guarda si Azure lo acepta y tiene los permisos de las dos secciones.
+      const nuevo = new AzureClient(value, proyectoDelAjuste(await orca.settings.get('proyecto').catch(() => '')))
+      await nuevo.me()
+      const faltan = await nuevo.permisosFaltantes()
+      if (faltan.length) throw failure('azure_error', faltanAlGuardar(faltan))
       await orca.secrets.set(TOKEN_KEY, value)
       olvidar()
       prs = { estado: 'cargando', mios: [], actualizadoEn: null, error: null, actualizando: true }

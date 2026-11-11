@@ -23,12 +23,14 @@ ya no están en el catálogo. Si tenías alguno instalado, desinstálalo con
    - **Scopes:** "Custom defined" y marca únicamente **Work Items → Read** y **Code → Read**. Con eso el
      token no puede modificar nada: ni work items, ni código, ni PR.
    - **Expiration:** corta (30 o 90 días). Cuando vence, el panel lo avisa y pide uno nuevo.
-2. Abre el panel **Azure DevOps**, pega el token y presiona **Guardar token**. Se valida contra Azure
-   antes de guardarlo.
+2. Abre el panel **Azure DevOps**, pega el token y presiona **Guardar token**. Antes de guardarlo se
+   comprueba contra Azure que sea válido y que tenga los dos permisos; si falta alguno, dice cuál.
 
 El token se guarda cifrado en los secretos de Orca de tu equipo y solo se envía a `dev.azure.com`. Se
-borra con el botón 🗑, y se puede revocar en cualquier momento desde Azure DevOps. Si le falta uno de los
-dos permisos, la sección que lo necesita lo dice; la otra sigue funcionando.
+borra con el botón 🗑, y se puede revocar en cualquier momento desde Azure DevOps. Cada sección usa un permiso: el
+sprint **Work Items → Read** y Mis PR **Code → Read**. Si al token guardado le falta uno, la sección que lo
+necesita dice cuál y la otra sigue funcionando. Para agregarlo no hace falta crear otro token: edítalo en
+Azure DevOps (editar los permisos no cambia su valor) y presiona ⟳.
 
 El proyecto se elige en **Settings → Plugins → Azure DevOps** con su URL. Por defecto es
 `https://dev.azure.com/psinet-ti/Psinet-core-app`.
@@ -97,7 +99,9 @@ formulario de `src/token.tsx` si falta el token. El contrato está en `src/proto
   estado con `prs.get` y pide una consulta nueva con `prs.actualizar`.
 
 Un 401, un 203 o una redirección de Azure cuentan como token inválido o vencido, salvo que el mismo token
-sí logre identificarse con `connectionData`: entonces lo que falta es un permiso, y se dice cuál.
+sí logre identificarse con `connectionData`: entonces lo que falta es un permiso, y se dice cuál (un 403
+también se trata así). Al guardar el token se prueban `wit/workitemtypes` y `git/repositories` para avisar
+de una vez qué permisos le faltan.
 
 Endpoints (Basic auth con usuario vacío): `connectionData`, `projects/{p}` (equipo por defecto),
 `projects/{p}/teams`, `{team}/_apis/work/teamsettings/iterations`, `wit/wiql` (ids del sprint por

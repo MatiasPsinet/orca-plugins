@@ -1,5 +1,5 @@
 // Pull requests: lo que se consulta a Azure DevOps y cómo se arma lo que muestra el panel PRs.
-import { AzureClient, conPermiso } from './azure'
+import { AzureClient, conPermiso, PERMISO_PRS } from './azure'
 import type { Hilo, PrAjeno, PrMio } from './protocol'
 
 const API = 'api-version=7.1'
@@ -96,7 +96,7 @@ export function armarMio(pr: PrApi, activos: PrApi[], hilos: HiloApi[], base: st
 export async function cargarMios(client: AzureClient, yo: string): Promise<PrMio[]> {
   const { base, proyecto } = client.proyecto
   const p = encodeURIComponent(proyecto)
-  return conPermiso(client, 'Code → Read', async () => {
+  return conPermiso(client, PERMISO_PRS, async () => {
     const { value: activos } = await client.call<{ value: PrApi[] }>(`${p}/_apis/git/pullrequests?searchCriteria.status=active&$top=500&${API}`)
     const mios = activos.filter(pr => pr.createdBy.id === yo)
     const conHilos = await Promise.all(mios.map(async pr => {
