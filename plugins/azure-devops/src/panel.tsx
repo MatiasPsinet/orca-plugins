@@ -27,12 +27,13 @@ async function borrarToken(): Promise<void> {
 }
 
 export function setup(ctx: PanelContext) {
-  sprint.setup(ctx)
+  const dejarSprint = sprint.setup(ctx)
   const dejarPrs = prs.setup()
   // Adelanta la hora de los "hace X min" aunque no llegue data nueva.
   const reloj = setInterval(() => set(ahoraAtom, Date.now()), 30_000)
   return () => {
     clearInterval(reloj)
+    dejarSprint()
     dejarPrs()
   }
 }

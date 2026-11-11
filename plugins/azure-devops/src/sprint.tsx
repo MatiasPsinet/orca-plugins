@@ -119,8 +119,17 @@ function openItem(item: WorkItem): void {
   })
 }
 
-export function setup(_ctx: PanelContext): void {
+/** Cada cuánto se vuelve a pedir el sprint con el panel abierto (lo mismo que los PR en el worker). */
+export const INTERVALO_SPRINT_MS = 120_000
+
+export function setup(_ctx: PanelContext): () => void {
   void load()
+  // Sin token no hay nada que pedir; si está cargando, no se pisa el pedido en vuelo.
+  const timer = setInterval(() => {
+    const status = read(statusAtom)
+    if (status !== 'no_token' && status !== 'token_invalid' && status !== 'loading') void load()
+  }, INTERVALO_SPRINT_MS)
+  return () => clearInterval(timer)
 }
 
 // --- Vista ---

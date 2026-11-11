@@ -54,7 +54,8 @@ El proyecto se elige en **Settings → Plugins → Azure DevOps** con su URL. Po
 Los filtros, el sprint, el equipo y qué secciones están abiertas se recuerdan al cerrar el panel, al
 reiniciar Orca y aunque el token venza.
 
-**Encabezado.** Nombre del sprint, equipo y cuántos work items se ven de cuántos hay.
+**Encabezado.** Nombre del sprint, equipo, cuántos work items se ven de cuántos hay y hace cuánto se
+actualizó. Con el panel abierto se actualiza cada 2 minutos, igual que los PR, y con ⟳.
 
 ## Sección Mis PR
 
