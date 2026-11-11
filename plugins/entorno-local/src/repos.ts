@@ -44,6 +44,38 @@ export function choques(modificados: string[], entrantes: string[]): string[] {
   return modificados.filter(m => llegan.has(rutaNormal(m)))
 }
 
+/** Rutas de `git status --porcelain` (sin trim: los modificados sin agregar empiezan con espacio). */
+export function archivosDeStatus(porcelain: string): string[] {
+  return porcelain.split(/\r?\n/).filter(l => l.length > 3).map(l => l.slice(3).split(' -> ').pop()!.replace(/^"|"$/g, ''))
+}
+
+/** Las ramas locales, de la más reciente a la más vieja, y dev aunque nunca se haya creado en local. */
+export function listaRamas(locales: string, hayOrigenDev: boolean, maximo = 15): string[] {
+  const ramas = locales.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+  const primeras = ramas.slice(0, maximo)
+  if (ramas.includes('dev') && !primeras.includes('dev')) primeras.push('dev')
+  if (!ramas.includes('dev') && hayOrigenDev) primeras.push('dev')
+  return primeras
+}
+
+/** Mensaje del stash que deja el plugin al cambiar de rama; sirve para recuperarlo al volver. */
+export const mensajeStash = (rama: string) => `entorno-local: cambios en ${rama}`
+
+/** El stash del plugin para esa rama, de `git stash list --format=%gd%x09%s`; null si no hay. */
+export function stashDeRama(lista: string, rama: string): string | null {
+  for (const linea of lista.split(/\r?\n/)) {
+    const [ref, asunto] = linea.split('\t')
+    if (ref && asunto?.endsWith(mensajeStash(rama))) return ref
+  }
+  return null
+}
+
+/** Los archivos que git dice que el cambio de rama pisaría; vacío si falló por otra razón. */
+export function archivosQuePisa(error: string): string[] {
+  const m = error.match(/would be overwritten by checkout:([\s\S]*?)Please (commit|move)/)
+  return m ? m[1].split(/\r?\n|\|/).map(l => l.trim()).filter(Boolean) : []
+}
+
 const choquesDe = (r: RawRepo) => choques(asList(r.archivosModificados), asList(r.archivosEntrantes))
 
 function planTraerDev(r: RawRepo, sinCommit: number): PlanTraerDev | null {

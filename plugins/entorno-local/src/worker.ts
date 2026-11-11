@@ -3,8 +3,13 @@ import { execFile } from 'node:child_process'
 import { readFile, readdir, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import './protocol'
-import type { Aviso, Configuracion, EstadoServicios, Lote, PlanTraerDev, RepoDetectado, ServiceResult, Trabajo } from './protocol'
-import { REPORTE_RELATIVO, carpetaRaiz, choques, estadoPath, fijarRaiz, normalizarRaiz, parseSnapshot } from './repos'
+import type {
+  Aviso, CambioRama, Configuracion, EstadoServicios, Lote, PlanTraerDev, RamasRepo, RepoDetectado, ServiceResult, Trabajo,
+} from './protocol'
+import {
+  REPORTE_RELATIVO, archivosDeStatus, archivosQuePisa, carpetaRaiz, choques, estadoPath, fijarRaiz, listaRamas, mensajeStash,
+  normalizarRaiz, parseSnapshot, stashDeRama,
+} from './repos'
 import {
   FORMATO_INSPECT, aplicarAjuste, conContenedor, conModo, contenedorDeRepo, detectar, elegirModo, guardarElegidos, leerAjustes,
   leerContenedores, leerElegidos, limpiarAjuste, visibles,
@@ -495,11 +500,18 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   const mensaje = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
   const git = (dir: string, args: string[]) => ejecutar('git', ['-C', dir, ...args], CLI_TIMEOUT_MS).then(s => s.trim())
+  // Sin trim: "porcelain" empieza con espacio en los modificados sin agregar ( M archivo).
+  const modificadosEn = async (dir: string) =>
+    archivosDeStatus(await ejecutar('git', ['-C', dir, 'status', '--porcelain'], CLI_TIMEOUT_MS))
+
+  /** La rama a la que se cambió desde el panel, mientras el estado de los repos todavía no la refleja. */
+  const ramaCambiada = new Map<string, string>()
 
   const actualizarRepos = async () => {
     actualizandoRepos = true
     try {
       await correrScript(carpetasMostradas())
+      ramaCambiada.clear()
     } finally {
       actualizandoRepos = false
       versionRepos++
@@ -518,9 +530,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     try {
       const rama = await git(dir, ['branch', '--show-current'])
       if (rama !== 'dev') return { ok: false, texto: `${nombre} ahora está en ${rama}; no se trajo nada` }
-      // Sin trim: "porcelain" empieza con espacio en los modificados sin agregar ( M archivo).
-      const modificados = (await ejecutar('git', ['-C', dir, 'status', '--porcelain'], CLI_TIMEOUT_MS))
-        .split(/\r?\n/).filter(l => l.length > 3).map(l => l.slice(3).split(' -> ').pop()!.replace(/^"|"$/g, ''))
+      const modificados = await modificadosEn(dir)
       if (modificados.length) {
         await git(dir, ['fetch', 'origin', 'dev', '--quiet']).catch(() => '')
         const entrantes = (await git(dir, ['diff', '--name-only', 'dev...origin/dev'])).split(/\r?\n/).filter(Boolean)
@@ -710,7 +720,121 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
 
   orca.panels.handle('repos.get', async () => {
     await raizLista
-    return leerSnapshot(carpetasMostradas())
+    const s = await leerSnapshot(carpetasMostradas())
+    if (!s || ramaCambiada.size === 0) return s
+    // Hasta que termine la revisión, lo calculado para la rama anterior no vale: no se ofrece traer dev.
+    return {
+      ...s,
+      filas: s.filas.map(f => {
+        const rama = ramaCambiada.get(f.carpeta)
+        return rama ? { ...f, rama, traerDev: null } : f
+      }),
+    }
+  })
+
+  const ramasDe = async (dir: string): Promise<RamasRepo> => {
+    const [actual, locales, origenDev, stashes, cambios] = await Promise.all([
+      git(dir, ['branch', '--show-current']),
+      git(dir, ['for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads']),
+      git(dir, ['rev-parse', '--verify', '--quiet', 'refs/remotes/origin/dev']).then(() => true, () => false),
+      git(dir, ['stash', 'list', '--format=%gd%x09%s']).catch(() => ''),
+      modificadosEn(dir),
+    ])
+    const ramas = listaRamas(locales, origenDev)
+    return { actual, ramas, cambios, conStash: ramas.filter(r => stashDeRama(stashes, r)) }
+  }
+
+  orca.panels.handle('rama.listar', async ({ carpeta: repo }) => {
+    await raizLista
+    if (!mostrados.some(r => r.carpeta === repo)) return { error: `${repo} no es un repo elegido.` }
+    try {
+      return await ramasDe(`${carpetaRaiz()}\\${repo}`)
+    } catch (error) {
+      return { error: `No se pudieron leer las ramas: ${mensaje(error)}` }
+    }
+  })
+
+  orca.panels.handle('rama.cambiar', async ({ carpeta: repo, rama, stash }) => {
+    await raizLista
+    const fallo = (...lineas: string[]): CambioRama => ({ ok: false, lineas, chocan: [] })
+    const detectado = mostrados.find(r => r.carpeta === repo)
+    if (!detectado) return fallo(`${repo} no es un repo elegido.`)
+    if (reposOcupados()) return fallo('Espera a que termine el trabajo con los repos en curso.')
+    const service = servicios.find(s => s.repo === repo)
+    if (service && corriendo.has(service.name)) return fallo(`${service.name} está ocupado; espera a que termine.`)
+
+    const dir = `${carpetaRaiz()}\\${repo}`
+    const nombre = detectado.nombre
+    let info: RamasRepo
+    try {
+      info = await ramasDe(dir)
+    } catch (error) {
+      return fallo(`${nombre}: no se pudo revisar git: ${mensaje(error)}`)
+    }
+    // Solo ramas de la lista: el nombre llega del panel y va como argumento de git.
+    if (!info.ramas.includes(rama)) return fallo(`${nombre} no tiene la rama ${rama}.`)
+    if (rama === info.actual) return fallo(`${nombre} ya está en ${rama}.`)
+
+    const guardar = stash && info.cambios.length > 0
+    if (guardar) {
+      try {
+        await git(dir, ['stash', 'push', '--include-untracked', '-m', mensajeStash(info.actual)])
+      } catch (error) {
+        return fallo(`${nombre}: no se pudieron guardar los cambios en stash: ${mensaje(error)}`)
+      }
+    }
+    try {
+      await git(dir, ['switch', rama])
+    } catch (error) {
+      const texto = mensaje(error)
+      let devueltos = true
+      if (guardar) {
+        devueltos = await git(dir, ['stash', 'pop']).then(() => true, () => false)
+      }
+      const chocan = archivosQuePisa(texto)
+      return {
+        ok: false,
+        lineas: [
+          chocan.length
+            ? `${nombre}: tus cambios en ${chocan.slice(0, 3).join(', ')}${chocan.length > 3 ? '…' : ''} chocan con ${rama}; no se cambió de rama.`
+            : `${nombre}: no se pudo cambiar a ${rama}: ${texto}`,
+          ...(devueltos ? [] : [`Tus cambios quedaron en stash («${mensajeStash(info.actual)}»); recupéralos con git stash pop.`]),
+        ],
+        chocan,
+      }
+    }
+
+    const lineas = [`${nombre} ahora está en ${rama}.`]
+    if (guardar) lineas.push(`Tus cambios de ${info.actual} quedaron en stash; vuelven solos al regresar a ${info.actual}.`)
+    else if (info.cambios.length) lineas.push(`Tus cambios sin commit se vinieron a ${rama}.`)
+
+    // Al volver a una rama que se dejó con cambios guardados, se recuperan si no hay nada encima.
+    const guardado = stashDeRama(await git(dir, ['stash', 'list', '--format=%gd%x09%s']).catch(() => ''), rama)
+    if (guardado) {
+      // Si la rama avanzó desde el stash, el pop podría dejar marcas de conflicto: se deja a mano.
+      const limpio = (await modificadosEn(dir).catch(() => ['?'])).length === 0
+      const [base, head] = await Promise.all([git(dir, ['rev-parse', `${guardado}^1`]), git(dir, ['rev-parse', 'HEAD'])])
+        .catch(() => ['', '-'])
+      const recuperado = limpio && base === head && await git(dir, ['stash', 'pop', guardado]).then(() => true, () => false)
+      lineas.push(recuperado
+        ? `Recuperé los cambios que habías dejado en ${rama}.`
+        : `Tienes cambios de ${rama} guardados en stash (${guardado}); no los recuperé solo porque podrían chocar. Usa git stash pop cuando quieras.`)
+    }
+
+    if (service) {
+      lineas.push(detectado.tipo === 'angular' && service.modo === 'local'
+        ? 'ng serve recompila solo con el código nuevo.'
+        : service.modo === 'docker'
+          ? `El contenedor de ${service.name} sigue con el código anterior: hay que reconstruirlo (docker compose up -d --build).`
+          : `Reinicia ${service.name} con ↻ para que corra el código de ${rama}.`)
+    }
+
+    ramaCambiada.set(repo, rama)
+    avisoRepos = { tone: 'success', lineas }
+    versionRepos++
+    // Atraso, migraciones y cambios cambian con la rama: se recalculan en segundo plano.
+    void actualizarRepos().catch(() => undefined)
+    return { ok: true, lineas, chocan: [] }
   })
 
   orca.panels.handle('config.get', async () => {

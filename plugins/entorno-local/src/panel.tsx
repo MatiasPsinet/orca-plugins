@@ -4,7 +4,7 @@ import {
   atom, plugin, read, set, update,
 } from 'orca'
 import type {
-  AjusteServicio, Aviso, Configuracion, EstadoAjuste, EstadoServicios, PlanTraerDev, RepoDetectado, RepoRow, RepoSnapshot,
+  AjusteServicio, Aviso, Configuracion, EstadoAjuste, EstadoServicios, PlanTraerDev, RamasRepo, RepoDetectado, RepoRow, RepoSnapshot,
 } from './protocol'
 import './protocol'
 
@@ -522,18 +522,122 @@ function AvisoCallout({ aviso }: { aviso: Aviso | null }) {
   )
 }
 
+/** El selector de rama abierto: de qué repo, lo que dijo git y lo elegido. */
+type SelectorRama = {
+  carpeta: string
+  repo: string
+  info: RamasRepo | null
+  elegida: string
+  stash: boolean
+  cambiando: boolean
+  error: string[] | null
+}
+const selectorRama = atom<SelectorRama | null>(null)
+
+async function abrirSelectorRama(fila: RepoRow) {
+  set(detalleAbierto, null)
+  set(selectorRama, { carpeta: fila.carpeta, repo: fila.repo, info: null, elegida: '', stash: true, cambiando: false, error: null })
+  try {
+    const r = await plugin.request('rama.listar', { carpeta: fila.carpeta }, { timeoutMs: 60_000 })
+    if ('error' in r) return update(selectorRama, s => (s ? { ...s, error: [r.error] } : s))
+    const elegida = r.ramas.find(x => x !== r.actual) ?? ''
+    update(selectorRama, s => (s ? { ...s, info: r, elegida } : s))
+  } catch {
+    update(selectorRama, s => (s ? { ...s, error: ['No se pudieron leer las ramas.'] } : s))
+  }
+}
+
+async function cambiarRama(s: SelectorRama) {
+  update(selectorRama, x => (x ? { ...x, cambiando: true, error: null } : x))
+  try {
+    const r = await plugin.request('rama.cambiar', { carpeta: s.carpeta, rama: s.elegida, stash: s.stash }, { timeoutMs: 90_000 })
+    if (r.ok) set(selectorRama, null)
+    else update(selectorRama, x => (x ? { ...x, cambiando: false, error: r.lineas } : x))
+  } catch {
+    update(selectorRama, x => (x ? { ...x, cambiando: false, error: ['El plugin no respondió; revisa la rama en la terminal.'] } : x))
+  }
+  await leerEstado()
+}
+
+export function etiquetaRama(rama: string, info: Pick<RamasRepo, 'actual' | 'conStash'>): string {
+  if (rama === info.actual) return `${rama} (actual)`
+  return info.conStash.includes(rama) ? `${rama} · con cambios guardados` : rama
+}
+
+function CambiarRama({ s }: { s: SelectorRama }) {
+  const info = s.info
+  const editar = (cambio: Partial<SelectorRama>) => update(selectorRama, x => (x ? { ...x, ...cambio } : x))
+  return (
+    <Callout tone="neutral" title={`${s.repo}: cambiar de rama`}>
+      <Stack gap="sm">
+        {!info && !s.error ? <Spinner label="Leyendo ramas" /> : null}
+        {info ? (
+          <Stack gap="sm">
+            <Select
+              label="Rama"
+              options={info.ramas.map(r => ({ value: r, label: etiquetaRama(r, info), disabled: r === info.actual }))}
+              value={s.elegida}
+              disabled={s.cambiando}
+              onChange={v => editar({ elegida: v, error: null })}
+            />
+            {info.cambios.length ? (
+              <Checkbox
+                label="Guardar mis cambios en stash antes de cambiar"
+                description={s.stash
+                  ? `${info.cambios.length === 1 ? '1 archivo' : `${info.cambios.length} archivos`} sin commit en ${info.actual}; vuelven solos al regresar a ${info.actual}.`
+                  : `Se llevan a la otra rama; git no cambia si alguno choca.`}
+                checked={s.stash}
+                disabled={s.cambiando}
+                onChange={m => editar({ stash: m, error: null })}
+              />
+            ) : (
+              <Text size="xs" muted>Sin cambios sin commit en {info.actual}.</Text>
+            )}
+          </Stack>
+        ) : null}
+        {s.error ? (
+          <Stack gap="xs">
+            {s.error.map(l => <Text size="sm" tone="danger">{l}</Text>)}
+          </Stack>
+        ) : null}
+        <Row gap="xs" justify="end">
+          <Button size="xs" variant="ghost" disabled={s.cambiando} onPress={() => set(selectorRama, null)}>Cancelar</Button>
+          <Button size="xs" variant="solid" disabled={!info || !s.elegida || s.cambiando} onPress={() => cambiarRama(s)}>
+            {s.cambiando ? 'Cambiando…' : `Cambiar a ${s.elegida || '…'}`}
+          </Button>
+        </Row>
+      </Stack>
+    </Callout>
+  )
+}
+
 // Las celdas de Table no tienen hover; los botones sí, y al presionarlos abren el reporte.
 function FilaRepo({ fila }: { fila: RepoRow }) {
   const e = read(estado)
+  const selector = read(selectorRama)
   const trayendoEste = e.lote?.actual === fila.carpeta
   // Los repos se llaman igual que su servicio en el panel.
   const reiniciando = e.trabajos.some(t => t.servicio === fila.repo && t.tipo === 'relanzar')
+  const ocupadoEste = e.trabajos.some(t => t.servicio === fila.repo)
   const bloqueado = e.lote !== null || e.actualizandoRepos || reiniciando
   return (
+    <Stack gap="xs">
     <Row justify="between" align="center" gap="sm">
       <Stack gap="none">
         <Text size="sm" weight="medium">{fila.repo}</Text>
-        <Text size="xs" muted truncate>{fila.rama}</Text>
+        <Button
+          size="xs"
+          variant="ghost"
+          icon="branch"
+          tooltip={e.lote ? 'Espera a que termine el que está en curso'
+            : e.actualizandoRepos ? 'Espera a que termine la actualización'
+              : ocupadoEste ? `${fila.repo} está ocupado`
+                : 'Cambiar de rama'}
+          disabled={e.lote !== null || e.actualizandoRepos || ocupadoEste}
+          onPress={() => (selector?.carpeta === fila.carpeta ? set(selectorRama, null) : abrirSelectorRama(fila))}
+        >
+          {fila.rama}
+        </Button>
       </Stack>
       <Row gap="xs" align="center">
         {trayendoEste ? (
@@ -568,6 +672,8 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
         ))}
       </Row>
     </Row>
+    {selector?.carpeta === fila.carpeta ? <CambiarRama s={selector} /> : null}
+    </Stack>
   )
 }
 

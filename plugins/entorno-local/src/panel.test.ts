@@ -1,5 +1,12 @@
 import { assert, test } from 'orca/testing'
-import { ajusteDesdeBorrador, paraTraer, resumenRepos, resumenServicios, tooltipCorto } from './panel'
+import { ajusteDesdeBorrador, etiquetaRama, paraTraer, resumenRepos, resumenServicios, tooltipCorto } from './panel'
+
+test('selector de rama marca la actual y las que tienen cambios guardados', () => {
+  const info = { actual: 'HU-695', conStash: ['B-191'] }
+  assert.equal(etiquetaRama('HU-695', info), 'HU-695 (actual)')
+  assert.equal(etiquetaRama('B-191', info), 'B-191 · con cambios guardados')
+  assert.equal(etiquetaRama('dev', info), 'dev')
+})
 import type { EstadoServicios, RepoRow } from './protocol'
 
 const fila = (repo: string, traer: boolean): RepoRow => ({

@@ -104,6 +104,23 @@ export type EstadoServicios = {
  */
 export type Inicio = { iniciado: boolean; detalle?: string }
 
+/** Para el selector de rama de un repo. */
+export type RamasRepo = {
+  actual: string
+  ramas: string[]
+  /** Archivos con cambios sin commit en la rama actual. */
+  cambios: string[]
+  /** Ramas con cambios que el plugin guardó en stash al dejarlas; se recuperan al volver. */
+  conStash: string[]
+}
+
+export type CambioRama = {
+  ok: boolean
+  lineas: string[]
+  /** Archivos que git no quiso pisar: con stash sí se puede cambiar. */
+  chocan: string[]
+}
+
 declare module 'orca' {
   interface PluginRequests {
     'servicios.get': { input: Record<string, never>; output: EstadoServicios }
@@ -122,5 +139,8 @@ declare module 'orca' {
     'config.elegir': { input: { carpetas: string[] }; output: Configuracion }
     'repos.refresh': { input: Record<string, never>; output: Inicio }
     'reporte.abrir': { input: Record<string, never>; output: { opened: boolean } }
+    'rama.listar': { input: { carpeta: string }; output: RamasRepo | { error: string } }
+    /** `stash`: guarda los cambios sin commit antes de cambiar, para recuperarlos al volver. */
+    'rama.cambiar': { input: { carpeta: string; rama: string; stash: boolean }; output: CambioRama }
   }
 }

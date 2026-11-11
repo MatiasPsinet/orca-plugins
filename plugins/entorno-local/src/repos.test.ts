@@ -1,5 +1,27 @@
 import { assert, test } from 'orca/testing'
-import { normalizarRaiz, parseSnapshot, resumenErrorBd } from './repos'
+import {
+  archivosDeStatus, archivosQuePisa, listaRamas, mensajeStash, normalizarRaiz, parseSnapshot, resumenErrorBd, stashDeRama,
+} from './repos'
+
+test('ramas: las locales más recientes y dev siempre, aunque no exista en local', () => {
+  assert.deepEqual(listaRamas('HU-695\nB-191\ndev\n', true), ['HU-695', 'B-191', 'dev'])
+  assert.deepEqual(listaRamas('HU-695\n', true), ['HU-695', 'dev'])
+  assert.deepEqual(listaRamas('main\n', false), ['main'])
+  assert.deepEqual(listaRamas('a\nb\nc\ndev', true, 2), ['a', 'b', 'dev'])
+})
+
+test('stash del plugin: se encuentra por rama y no confunde prefijos', () => {
+  const lista = `stash@{0}\tOn HU-6951: ${mensajeStash('HU-6951')}\nstash@{1}\tOn HU-695: ${mensajeStash('HU-695')}\nstash@{2}\tWIP on dev: abc`
+  assert.equal(stashDeRama(lista, 'HU-695'), 'stash@{1}')
+  assert.equal(stashDeRama(lista, 'dev'), null)
+})
+
+test('status porcelain y archivos que git no quiere pisar', () => {
+  assert.deepEqual(archivosDeStatus(' M src/a.cs\n?? nuevo.txt\nR  viejo.cs -> nuevo.cs\n'), ['src/a.cs', 'nuevo.txt', 'nuevo.cs'])
+  const error = 'Command failed: git switch dev: error: Your local changes to the following files would be overwritten by checkout:\n\tsrc/a.cs\n\tsrc/b.cs\nPlease commit your changes or stash them before you switch branches.\nAborting'
+  assert.deepEqual(archivosQuePisa(error), ['src/a.cs', 'src/b.cs'])
+  assert.deepEqual(archivosQuePisa('fatal: invalid reference: x'), [])
+})
 import type { RepoRow } from './protocol'
 
 const estado = (repos: unknown) => '﻿' + JSON.stringify({ repos })
