@@ -95,8 +95,13 @@ function ejecutar(file: string, args: string[], timeout: number): Promise<string
     execFile(file, args, { timeout, windowsHide: true, env: entorno() }, (error, stdout, stderr) => {
       if (!error) return resolve(String(stdout ?? ''))
       const salida = [stderr, stdout].map(s => String(s ?? '').trim()).filter(Boolean).join(' | ')
-      console.error(`${file} ${args.join(' ')} → ${error.message} ${salida}`)
-      reject(new Error(salida ? `${error.message.split('\n')[0]}: ${salida.slice(0, 300)}` : error.message))
+      // Sin salida, el mensaje de Node no dice nada: el código y la señal son lo único que explica el fallo.
+      const e = error as Error & { code?: unknown; signal?: unknown; killed?: boolean }
+      const causa = e.killed ? `cortado tras ${timeout / 1000} s` : `código ${String(e.code ?? '?')}${e.signal ? `, señal ${String(e.signal)}` : ''}`
+      console.error(`${file} ${args.join(' ')} → ${causa} ${salida}`)
+      const fallo = new Error(salida ? `${error.message.split('\n')[0]}: ${salida.slice(0, 300)}` : `${error.message.split('\n')[0]} (${causa})`)
+      ;(fallo as Error & { sinSalida?: boolean }).sinSalida = !salida
+      reject(fallo)
     })
   })
 }
@@ -117,7 +122,17 @@ let orcaCliRuta: Promise<string> | null = null
 // La API de plugins solo ve las terminales del workspace enfocado; la CLI las ve todas.
 async function orcaCli(args: string[]): Promise<any> {
   orcaCliRuta ??= buscarOrcaCli()
-  const respuesta = JSON.parse(await ejecutar(await orcaCliRuta, [...args, '--json'], CLI_TIMEOUT_MS))
+  const ruta = await orcaCliRuta
+  let salida: string
+  try {
+    salida = await ejecutar(ruta, [...args, '--json'], CLI_TIMEOUT_MS)
+  } catch (error) {
+    // Un fallo sin respuesta de Orca suele ser pasajero (la app ocupada un instante): se reintenta una vez.
+    if (!(error as { sinSalida?: boolean }).sinSalida) throw error
+    await new Promise(resolve => setTimeout(resolve, 1_000))
+    salida = await ejecutar(ruta, [...args, '--json'], CLI_TIMEOUT_MS)
+  }
+  const respuesta = JSON.parse(salida)
   if (!respuesta.ok) throw new Error(respuesta.error?.message ?? `orca ${args.slice(0, 2).join(' ')} falló`)
   return respuesta.result
 }
