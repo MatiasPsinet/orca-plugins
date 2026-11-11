@@ -1,5 +1,5 @@
 import {
-  Badge, Button, Callout, Checkbox, CodeView, Collapsible, EmptyState, IconButton, Input, Progress, RadioGroup, Row, Separator,
+  Badge, Button, Callout, Checkbox, CodeView, Collapsible, EmptyState, IconButton, Input, Progress, Row, Select, Separator,
   Spinner, Stack, Text,
   atom, plugin, read, set, update,
 } from 'orca'
@@ -86,32 +86,41 @@ function ConfigurarServicio() {
   const c = read(configServicio)
   if (!c) return null
   const { borrador: b, estado: { detectado: d, tieneDocker }, guardando } = c
+  const modoDetectado = d?.modo === 'docker' ? 'Docker' : 'local'
   const modos = [
-    { value: 'auto', label: d ? `Automático (hoy: ${d.modo === 'docker' ? 'Docker' : 'local'})` : 'Automático' },
+    { value: 'auto', label: d ? `Automático (hoy: ${modoDetectado})` : 'Automático' },
     { value: 'local', label: 'Local' },
-    { value: 'docker', label: 'Docker', disabled: !tieneDocker },
+    { value: 'docker', label: tieneDocker ? 'Docker' : 'Docker (no disponible)', disabled: !tieneDocker },
   ]
+  // Lo detectado va en la etiqueta y no como texto de ayuda: en gris dentro del campo parecía ya escrito.
+  const detectado = (valor: string | number | undefined) => (valor !== undefined && valor !== '' ? ` · detectado ${valor}` : '')
   return (
     <Callout tone="neutral" title={`${c.name}: configuración`}>
       <Stack gap="sm">
         <Text size="xs" muted>Lo que dejes vacío o en automático se sigue detectando. Solo afecta a tu equipo.</Text>
-        <RadioGroup label="Modo" options={modos} value={b.modo} orientation="horizontal" disabled={guardando}
+        <Select label="Modo" options={modos} value={b.modo} disabled={guardando}
           onChange={v => editar({ modo: v as Borrador['modo'] })} />
-        <Input label="Puerto" placeholder={d ? String(d.puerto) : ''} value={b.puerto} invalid={!puertoValido(b.puerto)}
-          disabled={guardando} onChange={v => editar({ puerto: v })} />
-        <Input label="Ruta de health" placeholder={d?.health ?? '/health'} value={b.health} disabled={guardando}
-          onChange={v => editar({ health: v })} />
-        <Input label="Comando de arranque" placeholder={d?.arranque ?? ''} value={b.arranque} disabled={guardando}
-          onChange={v => editar({ arranque: v })} />
-        <Row gap="xs" justify="end">
-          <Button size="sm" variant="ghost" disabled={guardando} onPress={() => set(configServicio, null)}>Cancelar</Button>
-          <Button size="sm" variant="outline" disabled={guardando} onPress={() => guardarConfigServicio(c.estado.carpeta, null)}>
+        <Input label={`Puerto${detectado(d?.puerto)}`} placeholder="automático" value={b.puerto}
+          invalid={!puertoValido(b.puerto)} disabled={guardando} onChange={v => editar({ puerto: v })} />
+        <Input label={`Ruta de health${detectado(d?.health)}`} placeholder="automático" value={b.health}
+          disabled={guardando} onChange={v => editar({ health: v })} />
+        <Stack gap="xs">
+          <Input label="Comando de arranque" placeholder="automático" value={b.arranque} disabled={guardando}
+            onChange={v => editar({ arranque: v })} />
+          {d?.arranque ? <Text size="xs" muted>Detectado: {d.arranque}</Text> : null}
+        </Stack>
+        <Row justify="between" align="center" gap="xs">
+          <Button size="xs" variant="ghost" disabled={guardando} tooltip="Vuelve todo a automático"
+            onPress={() => guardarConfigServicio(c.estado.carpeta, null)}>
             Restablecer
           </Button>
-          <Button size="sm" variant="solid" disabled={guardando || !puertoValido(b.puerto)}
-            onPress={() => guardarConfigServicio(c.estado.carpeta, b)}>
-            {guardando ? 'Guardando…' : 'Guardar'}
-          </Button>
+          <Row gap="xs">
+            <Button size="xs" variant="ghost" disabled={guardando} onPress={() => set(configServicio, null)}>Cancelar</Button>
+            <Button size="xs" variant="solid" disabled={guardando || !puertoValido(b.puerto)}
+              onPress={() => guardarConfigServicio(c.estado.carpeta, b)}>
+              {guardando ? 'Guardando…' : 'Guardar'}
+            </Button>
+          </Row>
         </Row>
       </Stack>
     </Callout>
