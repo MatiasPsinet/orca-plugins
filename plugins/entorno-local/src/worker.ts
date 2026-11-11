@@ -395,7 +395,16 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
    */
   const procesoEnPuerto = async (puerto: number): Promise<{ pid: number; nombre: string } | null> => {
     try {
-      const { ports } = await orcaCli(['ports', '--all']) as { ports: { port: number; pid?: number; processName?: string; kind?: string }[] }
+      // `ports` exige un workspace aunque se pida --all, y el worker no corre dentro de ninguno.
+      let selector = await workspaceDeRespaldo()
+      if (selector === 'active') {
+        const { workspaces } = await orca.host.call('workspace.list', {})
+        if (!workspaces[0]) return null
+        selector = workspaces[0].id.startsWith('folder:') ? workspaces[0].id : `id:${workspaces[0].id}`
+      }
+      const { ports } = await orcaCli(['ports', '--all', '--worktree', selector]) as {
+        ports: { port: number; pid?: number; processName?: string; kind?: string }[]
+      }
       const p = ports.find(x => x.port === puerto && x.pid && x.kind !== 'container' && !/docker|wslrelay|vpnkit/i.test(x.processName ?? ''))
       return p ? { pid: p.pid!, nombre: p.processName ?? 'proceso' } : null
     } catch {
