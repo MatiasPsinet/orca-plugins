@@ -1,5 +1,5 @@
 // Worker del plugin: hace las llamadas HTTP a Azure DevOps (los paneles no tienen red) y guarda el
-// PAT en secrets (secrets:own). Los dos paneles usan el mismo token. Nunca lee tokens del disco.
+// PAT en secrets (secrets:own). El sprint y los PR usan el mismo token. Nunca lee tokens del disco.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { asResult, AzureClient, codeOf, failure, loadSprint, proyectoDelAjuste, TOKEN_INVALID_MESSAGE } from './azure'
 import { cargarMios } from './pull-requests'

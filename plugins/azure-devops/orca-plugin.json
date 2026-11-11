@@ -13,17 +13,10 @@
   "contributes": {
     "panels": [
       {
-        "id": "sprint",
-        "title": "Sprint",
+        "id": "azure-devops",
+        "title": "Azure DevOps",
         "icon": "flag",
-        "entry": "src/sprint.tsx",
-        "ui": "components"
-      },
-      {
-        "id": "prs",
-        "title": "PRs",
-        "icon": "check",
-        "entry": "src/prs.tsx",
+        "entry": "src/panel.tsx",
         "ui": "components"
       }
     ],

@@ -1,4 +1,4 @@
-// Panel "Sprint": work items (User Story y Bug) de un sprint de Azure DevOps.
+// Sección "Sprint" del panel (src/panel.tsx): work items (User Story y Bug) de un sprint de Azure DevOps.
 // Todos los filtros y selecciones son atoms con `persist: 'plugin'`: sobreviven a cerrar el panel,
 // a reiniciar Orca y a un token vencido. Los datos los trae el worker (src/worker.ts).
 //
@@ -6,18 +6,14 @@
 // (la relectura que sigue al aviso de cambio de storage pisaba las siguientes con el valor anterior).
 import {
   atom,
-  Badge,
   Button,
   Callout,
   Collapsible,
   EmptyState,
-  Heading,
-  IconButton,
   List,
   ListItem,
   plugin,
   read,
-  RelativeTime,
   Row,
   Select,
   set,
@@ -45,7 +41,7 @@ import {
   type Filters
 } from './filters'
 import type { SprintData, WorkItem, WorkItemType } from './protocol'
-import { clearToken, TokenForm } from './token'
+import { ahoraAtom, CARGANDO, ERROR_CARGA, estadoActualizacion } from './texto'
 
 // --- Estado persistido por Orca para el plugin ---
 export const typesAtom = atom<string[]>('filter.types', DEFAULT_TYPES, { persist: 'plugin' })
@@ -102,18 +98,6 @@ export async function load(): Promise<void> {
 function fail(message: string): void {
   set(errorAtom, message || 'No se pudo cargar el sprint.')
   set(statusAtom, 'error')
-}
-
-async function forgetToken(): Promise<void> {
-  await clearToken()
-  showTokenForm()
-}
-
-/** Sin token: descarta la data y lo que estuviera cargando. */
-function showTokenForm(): void {
-  generation++
-  set(dataAtom, null)
-  set(statusAtom, 'no_token')
 }
 
 function chooseTeam(value: string): void {
@@ -189,6 +173,9 @@ function FiltersSection({ data }: { data: SprintData }) {
     >
       <Stack gap="sm">
         <Row gap="xs" wrap align="center">
+          <Text size="xs" muted>
+            Tipo
+          </Text>
           {ALL_TYPES.map((type: WorkItemType) => (
             <Chip
               key={type}
@@ -197,6 +184,11 @@ function FiltersSection({ data }: { data: SprintData }) {
               onPress={() => update(typesAtom, (v) => toggle(v, type))}
             />
           ))}
+        </Row>
+        <Row gap="xs" wrap align="center">
+          <Text size="xs" muted>
+            Asignado
+          </Text>
           {ALL_ASSIGNMENTS.map((a: Assignment) => (
             <Chip
               key={a}
@@ -250,9 +242,6 @@ function ItemsList({ data }: { data: SprintData }) {
   const items = filterItems(data.items, currentFilters(), data.me)
   return (
     <Stack gap="xs">
-      <Text size="xs" muted>
-        {`${items.length} de ${data.items.length} work items`}
-      </Text>
       {items.length === 0 ? (
         <EmptyState icon="filter" title="Nada que mostrar" description="Ningún work item coincide con los filtros." />
       ) : (
@@ -272,51 +261,42 @@ function ItemsList({ data }: { data: SprintData }) {
   )
 }
 
-export default function Panel() {
+/** Si falta el token o Azure lo rechazó; null si no se sabe o está bien. */
+export function tokenState(): 'missing' | 'invalid' | null {
+  const status = read(statusAtom)
+  return status === 'no_token' ? 'missing' : status === 'token_invalid' ? 'invalid' : null
+}
+
+/** Título de la sección: el nombre del sprint mostrado. */
+export function sprintTitle(): string {
+  const data = read(dataAtom)
+  return data?.iterations.find((it) => it.id === data.iterationId)?.name ?? 'Sprint'
+}
+
+/** Una línea bajo el título: equipo, cuántos items se ven de cuántos hay y hace cuánto se actualizó. */
+export function sprintSummary(): string {
   const status = read(statusAtom)
   const data = read(dataAtom)
-  const loading = status === 'loading'
-  const needsToken = status === 'no_token' || status === 'token_invalid'
-  const sprint = data?.iterations.find((it) => it.id === data.iterationId)
-  const team = data?.teams.find((t) => t.id === data.teamId)
+  if (status === 'loading' && !data) return CARGANDO
+  if (status === 'error') return ERROR_CARGA
+  if (!data) return ''
+  const team = data.teams.find((t) => t.id === data.teamId)?.name ?? data.project
+  const shown = filterItems(data.items, currentFilters(), data.me).length
+  return [
+    team,
+    `${shown} de ${data.items.length} work items`,
+    estadoActualizacion(status === 'loading', data.fetchedAt, read(ahoraAtom))
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+export function SprintBody() {
+  const status = read(statusAtom)
+  const data = read(dataAtom)
   return (
     <Stack gap="sm">
-      <Row justify="between" align="center">
-        <Heading level={2}>{sprint && !needsToken ? sprint.name : 'Sprint'}</Heading>
-        <Row gap="none" align="center">
-          <IconButton
-            icon="refresh"
-            label="Actualizar"
-            tooltip="Volver a traer la data de Azure DevOps"
-            size="sm"
-            variant="ghost"
-            disabled={loading || needsToken}
-            onPress={load}
-          />
-          {!needsToken && data ? (
-            <IconButton
-              icon="delete"
-              label="Borrar token"
-              tooltip="Borrar el token guardado (de los dos paneles)"
-              size="sm"
-              variant="ghost"
-              onPress={forgetToken}
-            />
-          ) : null}
-        </Row>
-      </Row>
-
-      <Row gap="xs" align="center">
-        {loading ? (
-          <Spinner label="Cargando desde Azure DevOps…" />
-        ) : data && !needsToken ? (
-          <Text size="xs" muted truncate>
-            {`${team?.name ?? data.project} · actualizado `}
-            <RelativeTime at={data.fetchedAt} />
-          </Text>
-        ) : null}
-        {status === 'error' ? <Badge tone="danger">Error</Badge> : null}
-      </Row>
+      {status === 'loading' && !data ? <Spinner label="Cargando el sprint…" /> : null}
 
       {status === 'error' ? (
         <Callout tone="danger" icon="warning" title="No se pudo cargar el sprint">
@@ -324,9 +304,7 @@ export default function Panel() {
         </Callout>
       ) : null}
 
-      {needsToken ? <TokenForm invalid={status === 'token_invalid'} onSaved={load} onCleared={showTokenForm} /> : null}
-
-      {!needsToken && data ? (
+      {data ? (
         <Stack gap="sm">
           <FiltersSection data={data} />
           <ItemsList data={data} />

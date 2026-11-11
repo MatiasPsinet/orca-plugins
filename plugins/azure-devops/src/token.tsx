@@ -1,5 +1,5 @@
-// Formulario del Personal Access Token. Lo muestran los dos paneles; el token es uno solo y lo guarda
-// el worker (`token.save`), así que pegarlo en un panel sirve para el otro.
+// Formulario del Personal Access Token. Lo muestra el panel cuando falta; el token es uno solo y lo guarda
+// el worker (`token.save`), así que sirve para las dos secciones (PRs y sprint).
 import { atom, Button, Callout, Input, plugin, read, Row, set, Stack, Text, type HostError } from 'orca'
 import './protocol'
 
@@ -32,7 +32,7 @@ async function save(onSaved: () => unknown): Promise<void> {
   }
 }
 
-/** Borra el token guardado (de los dos paneles). */
+/** Borra el token guardado (de las dos secciones). */
 export async function clearToken(): Promise<void> {
   set(problem, '')
   await plugin.request('token.clear', {})
@@ -49,8 +49,8 @@ export function TokenForm({ invalid, onSaved, onCleared }: { invalid: boolean; o
         </Callout>
       ) : (
         <Callout tone="accent" icon="info" title="Conecta Azure DevOps">
-          Pega un Personal Access Token con permisos Work Items → Read y Code → Read. Sirve para los paneles Sprint
-          y PRs, y se guarda cifrado en Orca.
+          Pega un Personal Access Token con permisos Work Items → Read y Code → Read. Sirve para tus PR y
+          el sprint, y se guarda cifrado en Orca.
         </Callout>
       )}
       <Input

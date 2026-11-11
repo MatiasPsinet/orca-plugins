@@ -1,7 +1,7 @@
 // Panel con el worker simulado (requests): filtros, persistencia y token vencido.
 import { afterEach, assert, mockHost, mount, test, type TestPanel } from 'orca/testing'
 import type { Result, SprintData } from './protocol'
-import * as panelModule from './sprint'
+import * as panelModule from './panel'
 
 let panel: TestPanel | undefined
 afterEach(async () => {
@@ -32,7 +32,7 @@ const sprintData = (over: Partial<SprintData> = {}): SprintData => ({
   ...over
 })
 
-const FILTERS = { type: 'Collapsible' }
+const FILTERS = { type: 'Collapsible', label: 'Filtros' }
 /** Lo que el panel le pidió al worker en cada `plugin.request`. */
 const requestInputs = (host: ReturnType<typeof mockHost>): unknown[] =>
   (host.callsOf('plugin.request') as { input: unknown }[]).map((c) => c.input)
@@ -169,7 +169,16 @@ test('token vencido (401/203): avisa, vuelve a pedir el token y no toca los filt
 })
 
 test('Borrar token vuelve al formulario', async () => {
-  const host = mockHost({ requests: { 'sprint.load': () => sprint(), 'token.clear': () => ({ ok: true }) } })
+  let borrado = false
+  const host = mockHost({
+    requests: {
+      'sprint.load': () => (borrado ? { ok: false, code: 'no_token', message: 'Falta el token' } : sprint()),
+      'token.clear': () => {
+        borrado = true
+        return { ok: true }
+      }
+    }
+  })
   panel = await mount(panelModule, { host })
   await panel.press({ label: 'Borrar token' })
   assert.ok(panel.find({ label: 'Personal Access Token' }))
@@ -230,10 +239,22 @@ test('el resumen refleja filtros guardados', async () => {
   assert.equal(panel.find(FILTERS)?.props.description, 'Bug · Otros · Active, New')
 })
 
-test('el encabezado muestra el sprint y el equipo', async () => {
+test('la sección del sprint se titula con el sprint y resume equipo y cantidad', async () => {
   panel = await mount(panelModule, { host: mockHost({ requests: { 'sprint.load': () => sprint() } }) })
-  assert.ok(panel.find({ type: 'Heading', text: 'Sprint 2' }))
-  assert.ok(panel.find({ type: 'Text', text: /^Alfa · actualizado/ }))
+  assert.ok(panel.find({ type: 'Button', text: '▾ Sprint 2' }))
+  assert.ok(panel.find({ type: 'Text', text: 'Alfa · 2 de 3 work items · actualizado recién' }))
+})
+
+test('las dos secciones se pliegan y queda recordado', async () => {
+  panel = await mount(panelModule, { host: mockHost({ requests: { 'sprint.load': () => sprint() } }) })
+  await panel.press({ type: 'Button', text: '▾ Sprint 2' })
+  assert.equal(panel.find({ type: 'ListItem' }), null)
+  assert.ok(panel.find({ type: 'Text', text: /^Alfa · 2 de 3 work items/ }), 'plegada sigue mostrando el resumen')
+  assert.equal(panel.persisted.plugin['ui.sprintOpen'], false)
+  await panel.press({ type: 'Button', text: /^▾ Mis PR/ })
+  assert.equal(panel.persisted.plugin['ui.prsOpen'], false)
+  await panel.press({ type: 'Button', text: '▸ Sprint 2' })
+  assert.equal(panel.find({ type: 'ListItem', label: 'Libre' })?.props.title, 'Libre')
 })
 
 test('sin coincidencias muestra un estado vacío', async () => {
@@ -255,3 +276,4 @@ test('varios clics seguidos sobre el mismo filtro se aplican todos', async () =>
   await panel.press({ text: /^New \(\d/ })
   assert.deepEqual(panel.persisted.plugin['filter.states'], ['Active', 'New'])
 })
+

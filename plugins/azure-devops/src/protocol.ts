@@ -105,7 +105,7 @@ declare module 'orca' {
     'prs.get': { input: Record<string, never>; output: EstadoPrs }
     /** Vuelve a consultar los PR ahora; responde al tiro y el panel sigue `prs.get`. */
     'prs.actualizar': { input: Record<string, never>; output: { iniciado: boolean } }
-    /** Valida el PAT contra Azure y lo guarda en secrets. Lo usan los dos paneles. */
+    /** Valida el PAT contra Azure y lo guarda en secrets. Sirve para las dos secciones del panel. */
     'token.save': { input: { token: string }; output: Result<null> }
     /** Borra el PAT guardado. */
     'token.clear': { input: {}; output: { ok: true } }

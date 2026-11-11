@@ -205,7 +205,7 @@ test('usa el proyecto del ajuste para el sprint y los PR', async () => {
   await worker.deactivate()
 })
 
-test('un ajuste de proyecto inválido se explica en los dos paneles', async () => {
+test('un ajuste de proyecto inválido se explica en el sprint y en los PR', async () => {
   fakeAzure(happyAzure)
   const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' }, settings: { proyecto: 'psinet-ti' } }) })
   const sprint = await worker.request('sprint.load', { teamId: null, iterationId: null })

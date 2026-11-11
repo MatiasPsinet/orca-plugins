@@ -1,11 +1,15 @@
 # Azure DevOps
 
-Dos paneles de Azure DevOps con un solo Personal Access Token de solo lectura:
+Un panel (ícono de bandera) con tus pull requests y el sprint de Azure DevOps en la misma pantalla, cada
+uno en una sección plegable, con un solo Personal Access Token de solo lectura:
 
-- **Sprint** (ícono de bandera): los work items del sprint, historias (Product Backlog Item) y bugs, filtrados
-  para ver lo tuyo y lo que está sin asignar.
-- **PRs** (ícono de check): tus pull requests activos, sus comentarios sin resolver y los PR de otros que
-  están antes que el tuyo.
+- **Mis PR**: tus pull requests activos, sus comentarios sin resolver y los PR de otros que están antes
+  que el tuyo.
+- **Sprint**: los work items del sprint, historias (Product Backlog Item) y bugs, filtrados para ver lo
+  tuyo y lo que está sin asignar.
+
+Cada sección muestra un resumen en su encabezado (comentarios sin resolver, PR con conflictos, cuántos
+work items se ven), así que plegadas ocupan una línea. Arriba, ⟳ actualiza las dos y 🗑 borra el token.
 
 Reemplaza a los plugins **Azure Sprint** y **Pull Requests**, que se conectaban cada uno a su manera y
 ya no están en el catálogo. Si tenías alguno instalado, desinstálalo con
@@ -18,18 +22,18 @@ ya no están en el catálogo. Si tenías alguno instalado, desinstálalo con
    - **Organization:** solo la del proyecto (`psinet-ti`), no "All accessible organizations".
    - **Scopes:** "Custom defined" y marca únicamente **Work Items → Read** y **Code → Read**. Con eso el
      token no puede modificar nada: ni work items, ni código, ni PR.
-   - **Expiration:** corta (30 o 90 días). Cuando vence, los paneles lo avisan y piden uno nuevo.
-2. Abre cualquiera de los dos paneles, pega el token y presiona **Guardar token**. Se valida contra
-   Azure antes de guardarlo y sirve para los dos paneles.
+   - **Expiration:** corta (30 o 90 días). Cuando vence, el panel lo avisa y pide uno nuevo.
+2. Abre el panel **Azure DevOps**, pega el token y presiona **Guardar token**. Se valida contra Azure
+   antes de guardarlo.
 
 El token se guarda cifrado en los secretos de Orca de tu equipo y solo se envía a `dev.azure.com`. Se
-borra con el botón 🗑 de cualquiera de los paneles, y se puede revocar en cualquier momento desde Azure
-DevOps. Si le falta uno de los dos permisos, el panel que lo necesita lo dice; el otro sigue funcionando.
+borra con el botón 🗑, y se puede revocar en cualquier momento desde Azure DevOps. Si le falta uno de los
+dos permisos, la sección que lo necesita lo dice; la otra sigue funcionando.
 
 El proyecto se elige en **Settings → Plugins → Azure DevOps** con su URL. Por defecto es
 `https://dev.azure.com/psinet-ti/Psinet-core-app`.
 
-## Panel Sprint
+## Sección Sprint
 
 **Lista.** Cada item en dos líneas: ícono (📖 historia / 🐞 bug) y título, y debajo
 `#id · estado · asignado`. Clic abre el item en Azure DevOps.
@@ -45,12 +49,12 @@ El proyecto se elige en **Settings → Plugins → Azure DevOps** con su URL. Po
   "Seguir el sprint actual".
 - **Equipo:** si el proyecto tiene más de uno. Al cambiarlo se vuelve al sprint actual.
 
-Los filtros, el sprint, el equipo y si la sección está abierta se recuerdan al cerrar el panel, al
+Los filtros, el sprint, el equipo y qué secciones están abiertas se recuerdan al cerrar el panel, al
 reiniciar Orca y aunque el token venza.
 
-**Encabezado.** Nombre del sprint, equipo y hace cuánto se actualizó; ⟳ vuelve a pedir los datos.
+**Encabezado.** Nombre del sprint, equipo y cuántos work items se ven de cuántos hay.
 
-## Panel PRs
+## Sección Mis PR
 
 - **Comentarios sin resolver**: cuántos hilos de comentarios de personas siguen abiertos. Al pasar el
   mouse se ve un resumen de quién comentó, y con un clic se despliegan todos bajo el PR; los votos y las
@@ -61,7 +65,7 @@ reiniciar Orca y aunque el token venza.
 - Si el PR es borrador o ya tiene conflictos con su rama destino.
 
 Al hacer clic en un PR (o en uno de la cola) se abre en el navegador. Se actualiza cada 2 minutos y con
-el botón **Actualizar**.
+⟳.
 
 No muestra PR de otros en repos donde no tienes uno, ni los que te toca revisar, ni los completados.
 
@@ -78,20 +82,18 @@ de Git. Los links se abren con el navegador a través de Orca.
 
 - El sprint solo muestra los items cuyo sprint es exactamente el elegido, no los de sub-sprints.
 - No muestra otros tipos del sprint (Spike, Task, Impediment…).
-- Si el token se guarda o se borra en un panel, el otro panel del sprint lo nota al volver a abrirlo
-  (el de PRs, en menos de 30 segundos).
 
 ## Cómo funciona
 
 El worker (`src/worker.ts`) hace todas las llamadas HTTP con el cliente de `src/azure.ts`; la lógica de
-los PR está en `src/pull-requests.ts`. Los paneles (`src/sprint.tsx`, `src/prs.tsx`) le piden los datos
-con `plugin.request`, y los dos usan el formulario de `src/token.tsx`. El contrato está en
-`src/protocol.ts`.
+los PR está en `src/pull-requests.ts`. El panel (`src/panel.tsx`) junta las dos secciones
+(`src/prs.tsx`, `src/sprint.tsx`), que le piden los datos al worker con `plugin.request`, y muestra el
+formulario de `src/token.tsx` si falta el token. El contrato está en `src/protocol.ts`.
 
 - **Sprint**: `sprint.load` responde en el momento. Los errores (`no_token`, `token_invalid`,
   `azure_error`) viajan dentro de la respuesta (`{ ok: false, code, message }`), porque Orca convierte el
   `code` de un error lanzado en `action_failed`.
-- **PRs**: el worker consulta al activarse, cada 2 minutos y al guardar el token; el panel lee el último
+- **Mis PR**: el worker consulta al activarse, cada 2 minutos y al guardar el token; el panel lee el último
   estado con `prs.get` y pide una consulta nueva con `prs.actualizar`.
 
 Un 401, un 203 o una redirección de Azure cuentan como token inválido o vencido, salvo que el mismo token
@@ -111,7 +113,7 @@ Desde esta carpeta:
 ```sh
 orca plugin types .
 npx -p typescript tsc -p .
-orca plugin test .     # filtros, cliente, worker (fetch simulado) y los dos paneles
-orca plugin check .    # escenarios en src/sprint.check.ts y src/prs.check.ts
+orca plugin test .     # filtros, cliente, worker (fetch simulado) y el panel
+orca plugin check .    # escenarios en src/panel.check.ts
 orca plugin dev watch .
 ```

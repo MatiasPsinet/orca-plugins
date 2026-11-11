@@ -1,7 +1,7 @@
 // Panel PRs con el worker simulado (requests): token compartido y links al navegador.
 import { afterEach, assert, mockHost, mount, test, type TestPanel } from 'orca/testing'
 import type { EstadoPrs, PrMio } from './protocol'
-import * as panelModule from './prs'
+import * as panelModule from './panel'
 
 let panel: TestPanel | undefined
 afterEach(async () => {

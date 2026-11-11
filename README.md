@@ -4,7 +4,7 @@ Catálogo de plugins de Orca del equipo de desarrollo. Cada plugin vive en su pr
 
 ## Plugins disponibles
 
-- **Azure DevOps** (`psinet.azure-devops`): dos paneles con un solo token de solo lectura. **Sprint**, con los work items del sprint (historias y bugs) filtrados por tipo, asignación y estado, y **PRs**, con tus pull requests activos, sus comentarios sin resolver y los PR que están antes que el tuyo. Ver su [README](plugins/azure-devops/README.md).
+- **Azure DevOps** (`psinet.azure-devops`): un panel con tus PR y el sprint en la misma pantalla, con un solo token de solo lectura: tus pull requests activos, sus comentarios sin resolver y los PR que están antes que el tuyo, y los work items del sprint (historias y bugs) filtrados por tipo, asignación y estado. Ver su [README](plugins/azure-devops/README.md).
 - **Entorno Local** (`psinet.entorno-local`): detecta los repos y servicios de tu carpeta de desarrollo, muestra su salud y si están al día con `dev`, y permite reiniciar servicios y traer dev desde un panel. Ver su [README](plugins/entorno-local/README.md).
 
 ## Acceso

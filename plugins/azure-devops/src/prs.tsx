@@ -1,12 +1,13 @@
-// Panel "PRs": mis pull requests activos, sus comentarios sin resolver y la cola de PR de otros.
+// Sección "Mis PR" del panel (src/panel.tsx): mis pull requests activos, sus comentarios sin resolver
+// y la cola de PR de otros.
 // Los consulta el worker cada 2 minutos; el panel le pide el último estado.
 import {
-  Badge, Button, Callout, EmptyState, IconButton, Link, Row, Separator, Spinner, Stack, Text,
+  Badge, Button, Callout, EmptyState, Link, Row, Separator, Spinner, Stack, Text,
   atom, plugin, read, set, shell, update,
 } from 'orca'
 import type { EstadoPrs, PrMio } from './protocol'
 import './protocol'
-import { clearToken, TokenForm } from './token'
+import { ahoraAtom, CARGANDO, ERROR_CARGA, estadoActualizacion, haceCuanto } from './texto'
 
 const estado = atom<EstadoPrs | null>(null)
 /** PR con los comentarios desplegados en el panel. */
@@ -31,25 +32,16 @@ export function tooltipCorto(texto: string, pista = 'clic para ver todo'): strin
 const INTERVALO_QUIETO_MS = 30_000
 const INTERVALO_OCUPADO_MS = 2_000
 
-export function haceCuanto(at: number, ahora = Date.now()): string {
-  const min = Math.max(0, Math.round((ahora - at) / 60_000))
-  if (min < 1) return 'recién'
-  if (min < 60) return `hace ${min} min`
-  const horas = Math.round(min / 60)
-  if (horas < 24) return `hace ${horas} h`
-  const dias = Math.round(horas / 24)
-  return `hace ${dias} día${dias === 1 ? '' : 's'}`
-}
 
 /** El texto del hover de comentarios: quién, qué dijo y cuántas respuestas tiene. */
 export function detalleComentarios(pr: PrMio): string {
-  if (!pr.pendientes.length) return 'Sin comentarios pendientes.'
+  if (!pr.pendientes.length) return 'Nada sin resolver.'
   return pr.pendientes
     .map(h => `• ${h.autor}: ${h.extracto}${h.respuestas ? ` (${h.respuestas} ${h.respuestas === 1 ? 'respuesta' : 'respuestas'})` : ''}`)
     .join('\n')
 }
 
-async function leer() {
+export async function leer() {
   try {
     const e = await plugin.request('prs.get', {})
     set(estado, e)
@@ -76,13 +68,8 @@ export function setup() {
 /** Abre el PR en el navegador; el press del Link cuenta como clic real para Orca. */
 const abrir = (url: string) => void shell.openExternal(url).catch(() => undefined)
 
-async function actualizar() {
+export async function actualizar() {
   await plugin.request('prs.actualizar', {}).catch(() => undefined)
-  await leer()
-}
-
-async function olvidarToken() {
-  await clearToken()
   await leer()
 }
 
@@ -107,7 +94,7 @@ function FilaPr({ pr }: { pr: PrMio }) {
         <Button size="xs" variant="ghost" tone={n ? 'warning' : 'neutral'} disabled={!n}
           tooltip={n ? tooltipCorto(detalleComentarios(pr), abierto ? 'clic para ocultar' : 'clic para ver todo') : undefined}
           onPress={() => alternar(pr.id)}>
-          {n ? `💬 ${n} sin resolver` : '💬 Sin pendientes'}
+          {n ? `💬 ${n} sin resolver` : '💬 Nada sin resolver'}
         </Button>
         {pr.cola.length
           ? <Text size="xs" muted>⏳ {pr.cola.length === 1 ? '1 PR antes que el tuyo' : `${pr.cola.length} PR antes que el tuyo`}</Text>
@@ -136,29 +123,41 @@ function FilaPr({ pr }: { pr: PrMio }) {
   )
 }
 
-export default function Panel() {
+/** Si falta el token o Azure lo rechazó; null si no se sabe o está bien. */
+export function tokenState(): 'missing' | 'invalid' | null {
   const e = read(estado)
-  if (!e || e.estado === 'cargando') return <Spinner label="Consultando tus PR" />
+  return e?.estado === 'sin-token' ? 'missing' : e?.estado === 'token-invalido' ? 'invalid' : null
+}
 
-  if (e.estado === 'sin-token' || e.estado === 'token-invalido') {
-    return <TokenForm invalid={e.estado === 'token-invalido'} onSaved={leer} onCleared={leer} />
-  }
+export function prsTitle(): string {
+  return 'Mis PR'
+}
 
+/** Una línea bajo el título: cuántos hay, lo que hay que mirar y hace cuánto se actualizó. */
+export function prsSummary(): string {
+  const e = read(estado)
+  if (!e || e.estado === 'cargando') return CARGANDO
+  if (e.estado === 'error') return ERROR_CARGA
+  if (e.estado !== 'ok') return ''
+  const comentarios = e.mios.reduce((n, pr) => n + pr.pendientes.length, 0)
+  const conflictos = e.mios.filter(pr => pr.conflictos).length
+  const partes = e.mios.length === 0
+    ? ['Ninguno activo']
+    : [
+        `${e.mios.length} ${e.mios.length === 1 ? 'activo' : 'activos'}`,
+        comentarios ? `${comentarios} ${comentarios === 1 ? 'comentario' : 'comentarios'} sin resolver` : 'nada sin resolver',
+        ...(conflictos ? [`${conflictos} con conflictos`] : []),
+      ]
+  const actualizacion = estadoActualizacion(e.actualizando, e.actualizadoEn, read(ahoraAtom))
+  return [...partes, ...(actualizacion ? [actualizacion] : [])].join(' · ')
+}
+
+export function PrsBody() {
+  const e = read(estado)
+  if (!e || e.estado === 'cargando') return <Spinner label="Cargando tus PR…" />
   return (
     <Stack gap="md">
-      <Row justify="between" align="center">
-        <Text size="sm" muted>{e.actualizadoEn ? `Mis PR · ${haceCuanto(e.actualizadoEn)}` : 'Mis PR'}</Text>
-        <Row gap="none" align="center">
-          <Button icon="refresh" size="xs" variant="outline" disabled={e.actualizando} onPress={actualizar}>
-            {e.actualizando ? 'Actualizando…' : 'Actualizar'}
-          </Button>
-          <IconButton icon="delete" label="Borrar token" tooltip="Borrar el token guardado (de los dos paneles)"
-            size="sm" variant="ghost" onPress={olvidarToken} />
-        </Row>
-      </Row>
-
-      {e.error ? <Callout tone="danger">{e.error}</Callout> : null}
-
+      {e.error ? <Callout tone="danger" icon="warning" title="No se pudieron cargar los PR">{e.error}</Callout> : null}
       {e.estado === 'ok' && e.mios.length === 0
         ? <EmptyState title="No tienes PR activos" description="Cuando subas uno aparece aquí." icon="check" />
         : (
