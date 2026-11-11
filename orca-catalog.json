@@ -43,6 +43,20 @@
       "categories": ["panels"],
       "releases": [
         {
+          "version": "0.1.1",
+          "commit": "89231b0ab14bcaf40eba9ad974d1d4b90d812d74",
+          "contentHash": "8a481d6c7a8bb19090e5dbe22cf20585f24fd83bdd1943638fa202dbe1f41018",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Pull Requests",
+          "contributes": [
+            { "kind": "panels", "name": "PRs" }
+          ],
+          "capabilities": [
+            "settings:own"
+          ]
+        },
+        {
           "version": "0.1.0",
           "commit": "e336216c40787b1d7c9151bdb62b8693ef2cf04e",
           "contentHash": "1e53183d27f2ce03daa40374ad7501307f1fa3d0ee38f92cac2d42069c9aea5c",
@@ -69,6 +83,28 @@
       "description": "Detecta los repos y servicios de tu carpeta de desarrollo: salud en la barra de estado, reiniciar y traer dev desde un panel.",
       "categories": ["panels"],
       "releases": [
+        {
+          "version": "0.16.6",
+          "commit": "89231b0ab14bcaf40eba9ad974d1d4b90d812d74",
+          "contentHash": "0efa46ab98a0e6b97e28ab0e377f55cbb8d1ea031d7af5f6e750200846c2501c",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Entorno Local",
+          "contributes": [
+            { "kind": "panels", "name": "Repos" },
+            { "kind": "commands", "name": "Entorno local: verificar servicios ahora" },
+            { "kind": "commands", "name": "Entorno local: abrir reporte de sincronización" },
+            { "kind": "statusBarItems", "name": "Servicios …" }
+          ],
+          "capabilities": [
+            "notifications:show",
+            "workspace:read",
+            "workspace:write",
+            "settings:own",
+            "terminal:read",
+            "terminal:send"
+          ]
+        },
         {
           "version": "0.16.5",
           "commit": "6eb0c05ae0330c5361134797981c00f89402c0f5",
