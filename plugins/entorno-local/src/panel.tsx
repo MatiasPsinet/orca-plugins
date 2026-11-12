@@ -623,7 +623,8 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
   return (
     <Stack gap="xs">
     <Row justify="between" align="center" gap="sm">
-      <Stack gap="none">
+      {/* Sin align, el botón de la rama quedaba centrado bajo los nombres más anchos que él. */}
+      <Stack gap="none" align="start">
         <Text size="sm" weight="medium">{fila.repo}</Text>
         <Button
           size="xs"
