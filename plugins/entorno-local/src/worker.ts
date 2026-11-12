@@ -17,7 +17,7 @@ import {
 import type { AjusteServicio, Contenedor } from './descubrir'
 import { armarDiagnostico } from './diagnostico'
 import {
-  carpeta, comandoArranque, comandoMigrar, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
+  INICIO_COMANDO, carpeta, comandoArranque, comandoMigrar, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
   tituloTerminal,
   ultimoError,
 } from './servicios'
@@ -463,7 +463,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   /** Corta lo que corre en la terminal del servicio y lanza `comando` ahí, a la vista. */
   const correrEnTerminal = async (service: Service, comandoBase: string, timeoutMs: number) => {
     const id = Date.now().toString(36)
-    const comando = comandoBase + marcaFin(id)
+    const comando = INICIO_COMANDO + comandoBase + marcaFin(id)
     const titulo = tituloTerminal(service)
     let handle = (await ubicarTerminal(service))?.handle ?? null
 

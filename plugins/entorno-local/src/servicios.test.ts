@@ -3,7 +3,7 @@ import { fijarRaiz } from './repos'
 import { conModo } from './descubrir'
 import type { RepoDetectado } from './protocol'
 import {
-  carpeta, comandoArranque, comandoMigrar, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
+  carpeta, comandoArranque, comandoMigrar, comandoTraerDev, encadenar, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
   tituloTerminal,
   ultimoError,
 } from './servicios'
@@ -38,24 +38,32 @@ test('en Docker usa el puerto del compose y lo recrea sin tocar la BD', () => {
   assert.equal(tituloTerminal(crmDocker), 'CRM · :5001')
 })
 
+const cadena = (...pasos: string[]) => encadenar(pasos)
+
+test('encadenar sin && para que corra también en Windows PowerShell 5.1', () => {
+  assert.equal(encadenar(['a']), 'a')
+  assert.equal(encadenar(['a', 'b', 'c']), 'a; if ($LASTEXITCODE -eq 0) { b; if ($LASTEXITCODE -eq 0) { c } }')
+  assert.ok(!marcaFin('x').includes('&&'))
+})
+
 test('aplicar migraciones con el servicio abajo y volver a levantarlo', () => {
   const ef = 'dotnet ef database update --project infrastructure --startup-project presentation'
   assert.equal(
     comandoMigrar(crmDocker, ef),
-    `docker compose stop crm-service && ${ef} && docker compose up -d --build --no-deps crm-service`,
+    cadena('docker compose stop crm-service', ef, 'docker compose up -d --build --no-deps crm-service'),
   )
   const local = comandoMigrar(servicioDe(repoCrm)!, ef)
-  assert.ok(local.endsWith(`; ${ef} && dotnet run --project presentation`))
+  assert.ok(local.endsWith(`; ${cadena(ef, 'dotnet run --project presentation')}`))
   assert.ok(local.startsWith('Set-Item Env:Logging__LogLevel__'))
 })
 
 test('traer dev en Docker: baja la app solo si hay que migrar y reconstruye la imagen', () => {
   const ef = 'dotnet ef database update --project infrastructure --startup-project presentation'
   const sinNada = { restore: true, npm: false, migraciones: null, configuracion: false, cambiosLocales: 0 }
-  assert.equal(comandoTraerDev(crmDocker, sinNada), 'git pull --ff-only origin dev && docker compose up -d --build --no-deps crm-service')
+  assert.equal(comandoTraerDev(crmDocker, sinNada), cadena('git pull --ff-only origin dev', 'docker compose up -d --build --no-deps crm-service'))
   assert.equal(
     comandoTraerDev(crmDocker, { ...sinNada, migraciones: ef }),
-    `git pull --ff-only origin dev && docker compose stop crm-service && ${ef} && docker compose up -d --build --no-deps crm-service`,
+    cadena('git pull --ff-only origin dev', 'docker compose stop crm-service', ef, 'docker compose up -d --build --no-deps crm-service'),
   )
 })
 
@@ -98,18 +106,18 @@ test('backends arrancan con logs silenciosos y el front con npm', () => {
 
 const sinNada = { restore: false, npm: false, migraciones: null, configuracion: false, cambiosLocales: 0 }
 
-test('traer dev encadena con && y deja las variables antes de la cadena', () => {
+test('traer dev encadena los pasos y deja las variables antes de la cadena', () => {
   const ef = 'dotnet ef database update --project infrastructure --startup-project presentation'
   const comando = comandoTraerDev(crm, { ...sinNada, restore: true, migraciones: ef })
-  const [variables, cadena] = [comando.slice(0, comando.lastIndexOf('; ')), comando.slice(comando.lastIndexOf('; ') + 2)]
-  assert.ok(variables.startsWith('Set-Item Env:'))
-  assert.ok(!cadena.includes(';'))
-  assert.equal(cadena, `git pull --ff-only origin dev && dotnet restore && ${ef} && dotnet run --project presentation`)
+  const pasos = cadena('git pull --ff-only origin dev', 'dotnet restore', ef, 'dotnet run --project presentation')
+  assert.ok(comando.startsWith('Set-Item Env:'))
+  assert.ok(comando.endsWith(`; ${pasos}`))
+  assert.ok(!comando.includes('&&'))
 })
 
 test('traer dev en el front instala paquetes solo si cambiaron', () => {
-  assert.equal(comandoTraerDev(front, sinNada), 'git pull --ff-only origin dev && npm run start')
-  assert.equal(comandoTraerDev(front, { ...sinNada, npm: true }), 'git pull --ff-only origin dev && npm install && npm run start')
+  assert.equal(comandoTraerDev(front, sinNada), cadena('git pull --ff-only origin dev', 'npm run start'))
+  assert.equal(comandoTraerDev(front, { ...sinNada, npm: true }), cadena('git pull --ff-only origin dev', 'npm install', 'npm run start'))
 })
 
 test('toma la última línea con error para explicar por qué no levantó', () => {

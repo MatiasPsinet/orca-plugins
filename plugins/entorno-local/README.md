@@ -4,7 +4,7 @@ Muestra y maneja, desde Orca, los repos y servicios que tienes en tu carpeta de 
 
 ## Requisitos
 
-- Windows, con PowerShell 7 (`pwsh`) y Git en el PATH.
+- Windows, con PowerShell 7 (`pwsh`) y Git en el PATH. `pwsh` lo usa el plugin para revisar los repos; las terminales pueden ser PowerShell 7 o la Windows PowerShell 5.1 que trae Windows.
 - Para los backends: el SDK de .NET y `dotnet-ef` (`dotnet tool install --global dotnet-ef`).
 - Para el front: Node y npm.
 - Si levantas los servicios en Docker: Docker Desktop con `docker compose`.
@@ -61,7 +61,7 @@ Con Repos plegado, la línea de resumen dice en qué rama está cada repo, nombr
 
 **Cambiar de rama.** La rama de cada repo es un botón: abre, debajo del repo, la lista de tus ramas locales (de la más reciente a la más vieja, y `dev` siempre). Si tienes cambios sin commit, por defecto se guardan en stash antes de cambiar y se recuperan solos al volver a esa rama, siempre que no haya avanzado; si desmarcas esa opción se llevan a la otra rama, y git no cambia si alguno choca. Después avisa si hay que reiniciar el servicio para que corra el código de la otra rama y vuelve a revisar el repo.
 
-**Traer dev.** Aparece en los repos que están en `dev` y atrasados. Si tienes cambios sin commit, aparece igual mientras ninguno toque un archivo que también cambia en dev: el pull los conserva. Si alguno choca, no aparece y el detalle de «Mod» dice cuáles son, para que los commitees, los guardes en stash o los descartes. Al presionarlo vuelve a revisar todo eso con git y corre en la terminal del servicio, encadenado con `&&` para que si un paso falla el servicio no se relance encima:
+**Traer dev.** Aparece en los repos que están en `dev` y atrasados. Si tienes cambios sin commit, aparece igual mientras ninguno toque un archivo que también cambia en dev: el pull los conserva. Si alguno choca, no aparece y el detalle de «Mod» dice cuáles son, para que los commitees, los guardes en stash o los descartes. Al presionarlo vuelve a revisar todo eso con git y corre en la terminal del servicio, encadenado para que, si un paso falla, el servicio no se relance encima (con `if ($LASTEXITCODE -eq 0)` y no con `&&`, que Windows PowerShell 5.1 no acepta):
 
 - Local: `git pull --ff-only origin dev`, `dotnet restore` o `npm install` si cambiaron paquetes, `dotnet ef database update` si hay migraciones, y el servicio de nuevo.
 - Docker: `git pull --ff-only origin dev`; si hay migraciones, `docker compose stop <servicio>` y `dotnet ef database update` desde tu equipo contra la BD del contenedor; y `docker compose up -d --build --no-deps <servicio>` para levantarlo con la imagen reconstruida.

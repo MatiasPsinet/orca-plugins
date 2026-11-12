@@ -58,9 +58,18 @@ export function servicioDe(r: RepoDetectado, ajuste?: AjusteServicio): Service |
 
 const conEntorno = (s: Service, cadena: string) => (s.entorno ? `${s.entorno}; ${cadena}` : cadena)
 
+/**
+ * Cada paso corre solo si el anterior terminó bien. No se usa `&&`: Windows PowerShell 5.1, la que
+ * abre Windows por defecto, no lo acepta. Todos los pasos son programas (git, dotnet, docker, npm),
+ * que dejan su resultado en $LASTEXITCODE.
+ */
+export function encadenar(pasos: string[]): string {
+  return pasos.reduceRight((resto, paso) => (resto ? `${paso}; if ($LASTEXITCODE -eq 0) { ${resto} }` : paso), '')
+}
+
 export const comandoArranque = (s: Service) => conEntorno(s, s.run)
 
-/** Pull, dependencias y migraciones encadenados con &&: si un paso falla, el servicio no se relanza. */
+/** Pull, dependencias y migraciones encadenados: si un paso falla, el servicio no se relanza. */
 export function comandoTraerDev(s: Service, plan: PlanTraerDev): string {
   if (s.modo === 'docker' && s.compose) {
     // Como se hace a mano: se baja la app, se migra desde el equipo contra la BD del contenedor y se
@@ -69,14 +78,14 @@ export function comandoTraerDev(s: Service, plan: PlanTraerDev): string {
     const pasos = ['git pull --ff-only origin dev']
     if (plan.migraciones) pasos.push(`${cli} stop ${servicio}`, plan.migraciones)
     pasos.push(`${cli} up -d --build --no-deps ${servicio}`)
-    return pasos.join(' && ')
+    return encadenar(pasos)
   }
   const pasos = ['git pull --ff-only origin dev']
   if (plan.restore) pasos.push('dotnet restore')
   if (plan.npm) pasos.push('npm install')
   if (plan.migraciones) pasos.push(plan.migraciones)
   pasos.push(s.run)
-  return conEntorno(s, pasos.join(' && '))
+  return conEntorno(s, encadenar(pasos))
 }
 
 /**
@@ -86,17 +95,21 @@ export function comandoTraerDev(s: Service, plan: PlanTraerDev): string {
 export function comandoMigrar(s: Service, ef: string): string {
   if (s.modo === 'docker' && s.compose) {
     const { cli, servicio } = s.compose
-    return [`${cli} stop ${servicio}`, ef, `${cli} up -d --build --no-deps ${servicio}`].join(' && ')
+    return encadenar([`${cli} stop ${servicio}`, ef, `${cli} up -d --build --no-deps ${servicio}`])
   }
-  return conEntorno(s, `${ef} && ${s.run}`)
+  return conEntorno(s, encadenar([ef, s.run]))
 }
 
+/** Va antes del comando: sin esto, un $LASTEXITCODE de antes podría hacer ver como fallido lo que anduvo. */
+export const INICIO_COMANDO = '$global:LASTEXITCODE = 0; '
+
 /**
- * Lo que se agrega al final del comando para saber cómo terminó. El texto se arma con `+` para que
- * el eco del comando en la terminal no contenga la marca y se confunda con el resultado.
+ * Lo que se agrega al final del comando para saber cómo terminó: falló si el último paso que corrió
+ * dio error ($?) o si un programa terminó con código distinto de 0 (también cuando cortó la cadena).
+ * El texto se arma con `+` para que el eco del comando no contenga la marca y se confunda con el resultado.
  */
 export const marcaFin = (id: string) =>
-  `; if ($?) { Write-Host ('[entorno] ' + 'ok ${id}') } else { Write-Host ('[entorno] ' + 'error ${id}') }`
+  `; if ($? -and $LASTEXITCODE -eq 0) { Write-Host ('[entorno] ' + 'ok ${id}') } else { Write-Host ('[entorno] ' + 'error ${id}') }`
 
 export function leerMarca(lineas: string[], id: string): 'ok' | 'error' | null {
   if (lineas.some(l => l.includes(`[entorno] error ${id}`))) return 'error'
