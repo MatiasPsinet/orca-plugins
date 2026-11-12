@@ -41,6 +41,21 @@
       "categories": ["panels"],
       "releases": [
         {
+          "version": "0.18.1",
+          "commit": "f842161aa1358becec1fc70dee514d65385b91d9",
+          "contentHash": "0d9ee1665d3607fd5d1456dee687d86686d8f4edce4fdaeba266ccee858d66a1",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Entorno Local",
+          "contributes": [
+            { "kind": "panels", "name": "Repos" },
+            { "kind": "commands", "name": "Entorno local: verificar servicios ahora" },
+            { "kind": "commands", "name": "Entorno local: abrir reporte de sincronización" },
+            { "kind": "statusBarItems", "name": "Servicios …" }
+          ],
+          "capabilities": ["notifications:show", "workspace:read", "workspace:write", "settings:own", "terminal:read", "terminal:send"]
+        },
+        {
           "version": "0.18.0",
           "commit": "a969f8fd6618fcc6df4543f5f8939d8514a5a0ae",
           "contentHash": "7014965cd5e435160384629359084aadf2fbbea2107174dd9e192cb7e4065f5a",
