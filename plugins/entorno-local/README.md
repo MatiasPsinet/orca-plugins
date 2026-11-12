@@ -55,6 +55,10 @@ Cada servicio tiene dos botones al lado del de reiniciar:
 
 **Repos.** Por repo: archivos con cambios sin commit, atraso respecto de `origin/dev` y migraciones pendientes en tu BD. Al pasar el mouse por cada valor se ve un resumen corto, y con un clic el detalle completo debajo de la lista: los commits que llegaron, los archivos que piden algo después del pull, los conflictos que tendría tu rama, las migraciones pendientes y el comando para aplicarlas. El reporte de sincronización se abre con su propio botón, al final.
 
+Con Repos plegado, la línea de resumen dice en qué rama está cada repo, nombrando solo los que no están en `dev` («CRM en HU-695 · resto en dev»).
+
+**Aplicar migraciones.** Si tu BD tiene migraciones pendientes («BD ⚠»), el detalle de BD trae el botón **Aplicar migraciones**: en la terminal del servicio lo detiene, corre `dotnet ef database update` y lo vuelve a levantar. En Docker detiene el contenedor, migra desde tu equipo contra la BD del contenedor y lo vuelve a levantar reconstruyendo la imagen. Al terminar vuelve a revisar los repos.
+
 **Cambiar de rama.** La rama de cada repo es un botón: abre, debajo del repo, la lista de tus ramas locales (de la más reciente a la más vieja, y `dev` siempre). Si tienes cambios sin commit, por defecto se guardan en stash antes de cambiar y se recuperan solos al volver a esa rama, siempre que no haya avanzado; si desmarcas esa opción se llevan a la otra rama, y git no cambia si alguno choca. Después avisa si hay que reiniciar el servicio para que corra el código de la otra rama y vuelve a revisar el repo.
 
 **Traer dev.** Aparece en los repos que están en `dev` y atrasados. Si tienes cambios sin commit, aparece igual mientras ninguno toque un archivo que también cambia en dev: el pull los conserva. Si alguno choca, no aparece y el detalle de «Mod» dice cuáles son, para que los commitees, los guardes en stash o los descartes. Al presionarlo vuelve a revisar todo eso con git y corre en la terminal del servicio, encadenado con `&&` para que si un paso falla el servicio no se relance encima:

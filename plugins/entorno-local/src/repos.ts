@@ -78,14 +78,16 @@ export function archivosQuePisa(error: string): string[] {
 
 const choquesDe = (r: RawRepo) => choques(asList(r.archivosModificados), asList(r.archivosEntrantes))
 
+// El script lo escribe como "cd <repo>; dotnet ef database update ..."; la terminal ya está en el repo.
+const comandoEf = (r: RawRepo) => r.comandoAplicar?.match(/dotnet ef .*/)?.[0] ?? null
+
 function planTraerDev(r: RawRepo, sinCommit: number): PlanTraerDev | null {
   if (r.rama !== 'dev' || (r.devLocalAtrasado ?? 0) === 0) return null
   // Con cambios locales el pull sirve si no tocan lo que llega; un estado viejo sin las listas no lo dice.
   if (sinCommit > 0 && (r.archivosModificados === undefined || choquesDe(r).length > 0)) return null
   const tipos = new Set(asList(r.archivosQueRequierenAccion).map(a => a.tipo))
   const hayMigraciones = tipos.has('migracion') || asList(r.migracionesPendientesEnBd).length > 0
-  // El script lo escribe como "cd <repo>; dotnet ef database update ..."; la terminal ya está en el repo.
-  const ef = r.comandoAplicar?.match(/dotnet ef .*/)?.[0] ?? null
+  const ef = comandoEf(r)
   return {
     restore: tipos.has('paquetes-dotnet'),
     npm: tipos.has('paquetes-npm'),
@@ -222,6 +224,7 @@ export function parseSnapshot(json: string, actualizadoEn: number): RepoSnapshot
         bd: detalleBd(r),
       },
       traerDev: planTraerDev(r, sinCommit),
+      migrar: r.bdLeida && pendientes > 0 ? comandoEf(r) : null,
     }
   })
 

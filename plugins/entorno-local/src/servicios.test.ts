@@ -3,7 +3,7 @@ import { fijarRaiz } from './repos'
 import { conModo } from './descubrir'
 import type { RepoDetectado } from './protocol'
 import {
-  carpeta, comandoArranque, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
+  carpeta, comandoArranque, comandoMigrar, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
   tituloTerminal,
   ultimoError,
 } from './servicios'
@@ -36,6 +36,17 @@ test('en Docker usa el puerto del compose y lo recrea sin tocar la BD', () => {
   assert.equal(crmDocker.url, 'http://localhost:5001/health')
   assert.equal(comandoArranque(crmDocker), 'docker compose up -d --force-recreate --no-deps crm-service')
   assert.equal(tituloTerminal(crmDocker), 'CRM · :5001')
+})
+
+test('aplicar migraciones con el servicio abajo y volver a levantarlo', () => {
+  const ef = 'dotnet ef database update --project infrastructure --startup-project presentation'
+  assert.equal(
+    comandoMigrar(crmDocker, ef),
+    `docker compose stop crm-service && ${ef} && docker compose up -d --build --no-deps crm-service`,
+  )
+  const local = comandoMigrar(servicioDe(repoCrm)!, ef)
+  assert.ok(local.endsWith(`; ${ef} && dotnet run --project presentation`))
+  assert.ok(local.startsWith('Set-Item Env:Logging__LogLevel__'))
 })
 
 test('traer dev en Docker: baja la app solo si hay que migrar y reconstruye la imagen', () => {

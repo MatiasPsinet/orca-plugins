@@ -17,7 +17,7 @@ import {
 import type { AjusteServicio, Contenedor } from './descubrir'
 import { armarDiagnostico } from './diagnostico'
 import {
-  carpeta, comandoArranque, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
+  carpeta, comandoArranque, comandoMigrar, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
   tituloTerminal,
   ultimoError,
 } from './servicios'
@@ -684,6 +684,36 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return { iniciado: true }
   })
 
+  orca.panels.handle('repos.migrar', async ({ carpeta: repo }) => {
+    await raizLista
+    if (!carpetaRaiz()) return { iniciado: false, detalle: SIN_RAIZ }
+    if (reposOcupados()) return { iniciado: false, detalle: 'Ya hay otro trabajo con los repos en curso' }
+    const fila = (await leerSnapshot(carpetasMostradas()))?.filas.find(f => f.carpeta === repo)
+    if (!fila?.migrar) return { iniciado: false, detalle: 'Ese repo no tiene migraciones pendientes en tu BD.' }
+    const service = await servicioActual(repo)
+    if (!service) return { iniciado: false, detalle: `${fila.repo} no se levanta desde aquí; corre en su carpeta: ${fila.migrar}` }
+    if (corriendo.has(service.name)) return { iniciado: false, detalle: `${service.name} ya está ocupado` }
+
+    avisoRepos = null
+    const ef = fila.migrar
+    void (async () => {
+      const r = await conServicio({ servicio: service.name, tipo: 'migrar' }, async () => {
+        try {
+          return await correrEnTerminal(service, comandoMigrar(service, ef), TRAER_DEV_TIMEOUT_MS)
+        } catch (error) {
+          return { up: false, error: mensaje(error), nota: null }
+        }
+      })
+      const nota = r.nota ? [r.nota] : []
+      avisoRepos = r.up
+        ? { tone: 'success', lineas: [`${service.name}: migraciones aplicadas y arriba.`, ...nota] }
+        : { tone: 'danger', lineas: [`${service.name}: ${r.error ?? 'no levantó después de migrar'}`, 'Revisa su terminal.', ...nota] }
+      // La BD cambió: se recalcula el estado para que «BD» lo refleje.
+      if (!reposOcupados()) await actualizarRepos().catch(() => undefined)
+    })()
+    return { iniciado: true }
+  })
+
   /** Uno a la vez: varios builds de .NET juntos dejan el equipo pegado. Si uno falla, sigue con el resto. */
   orca.panels.handle('repos.traer', async ({ carpetas }) => {
     await raizLista
@@ -727,7 +757,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       ...s,
       filas: s.filas.map(f => {
         const rama = ramaCambiada.get(f.carpeta)
-        return rama ? { ...f, rama, traerDev: null } : f
+        return rama ? { ...f, rama, traerDev: null, migrar: null } : f
       }),
     }
   })

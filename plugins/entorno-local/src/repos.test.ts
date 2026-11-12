@@ -3,6 +3,15 @@ import {
   archivosDeStatus, archivosQuePisa, listaRamas, mensajeStash, normalizarRaiz, parseSnapshot, resumenErrorBd, stashDeRama,
 } from './repos'
 
+test('migrar: el comando de ef solo cuando la BD tiene pendientes', () => {
+  const con = (pendientes: string[]) => parseSnapshot(estado([{
+    repo: 'Module-CRM', fetchOk: true, rama: 'HU-695', bdLeida: true, migracionesPendientesEnBd: pendientes,
+    comandoAplicar: 'cd C:\\Dev\\Module-CRM; dotnet ef database update --project infrastructure --startup-project presentation',
+  }]), 1).filas[0].migrar
+  assert.equal(con(['20261111_AddX']), 'dotnet ef database update --project infrastructure --startup-project presentation')
+  assert.equal(con([]), null)
+})
+
 test('ramas: las locales más recientes y dev siempre, aunque no exista en local', () => {
   assert.deepEqual(listaRamas('HU-695\nB-191\ndev\n', true), ['HU-695', 'B-191', 'dev'])
   assert.deepEqual(listaRamas('HU-695\n', true), ['HU-695', 'dev'])

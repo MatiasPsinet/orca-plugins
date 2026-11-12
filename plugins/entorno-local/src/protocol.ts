@@ -22,6 +22,8 @@ export type RepoRow = {
   detalle: { sinCommit: string; atraso: string; bd: string }
   /** Solo en dev, sin cambios y atrasado; null si no se puede traer dev automáticamente. */
   traerDev: PlanTraerDev | null
+  /** El `dotnet ef database update` del repo cuando la BD tiene migraciones pendientes; si no, null. */
+  migrar: string | null
 }
 
 export type RepoSnapshot = {
@@ -73,8 +75,8 @@ export type EstadoAjuste = {
   tieneDocker: boolean
 }
 
-/** Un servicio que el worker está reiniciando o al que le está trayendo dev. */
-export type Trabajo = { servicio: string; tipo: 'relanzar' | 'traerDev' }
+/** Un servicio que el worker está reiniciando, al que le está trayendo dev o aplicando migraciones. */
+export type Trabajo = { servicio: string; tipo: 'relanzar' | 'traerDev' | 'migrar' }
 
 /** Traer dev de uno o varios repos, en secuencia. */
 export type Lote = { total: number; hechos: number; actual: string }
@@ -139,6 +141,8 @@ declare module 'orca' {
     'config.elegir': { input: { carpetas: string[] }; output: Configuracion }
     'repos.refresh': { input: Record<string, never>; output: Inicio }
     'reporte.abrir': { input: Record<string, never>; output: { opened: boolean } }
+    /** Detiene el servicio, aplica las migraciones pendientes en su terminal y lo vuelve a levantar. */
+    'repos.migrar': { input: { carpeta: string }; output: Inicio }
     'rama.listar': { input: { carpeta: string }; output: RamasRepo | { error: string } }
     /** `stash`: guarda los cambios sin commit antes de cambiar, para recuperarlos al volver. */
     'rama.cambiar': { input: { carpeta: string; rama: string; stash: boolean }; output: CambioRama }

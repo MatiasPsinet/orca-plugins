@@ -1,5 +1,7 @@
 import { assert, test } from 'orca/testing'
-import { ajusteDesdeBorrador, etiquetaRama, paraTraer, resumenRepos, resumenServicios, tooltipCorto } from './panel'
+import {
+  ajusteDesdeBorrador, etiquetaRama, paraTraer, pasosMigrar, resumenRamas, resumenRepos, resumenServicios, textoTrabajo, tooltipCorto,
+} from './panel'
 
 test('selector de rama marca la actual y las que tienen cambios guardados', () => {
   const info = { actual: 'HU-695', conStash: ['B-191'] }
@@ -18,6 +20,7 @@ const fila = (repo: string, traer: boolean): RepoRow => ({
   pendientesBd: null,
   detalle: { sinCommit: '', atraso: '', bd: '' },
   traerDev: traer ? { restore: false, npm: false, migraciones: null, configuracion: false, cambiosLocales: 0 } : null,
+  migrar: null,
 })
 
 test('traer todo solo toma los atrasados, con Users primero y el front al final', () => {
@@ -53,10 +56,27 @@ test('resumen de servicios plegado', () => {
   assert.equal(resumenServicios({ ...base, trabajos: [{ servicio: 'CRM', tipo: 'traerDev' }] }), 'Trayendo dev a CRM…')
 })
 
+test('resumen de ramas: solo nombra los repos fuera de dev', () => {
+  const enRama = (repo: string, rama: string) => ({ ...fila(repo, false), rama })
+  assert.equal(resumenRamas([fila('CRM', false), fila('RRHH', false)]), 'todos en dev')
+  assert.equal(resumenRamas([enRama('CRM', 'HU-695'), fila('RRHH', false)]), 'CRM en HU-695 · resto en dev')
+  assert.equal(resumenRamas([enRama('CRM', 'HU-695'), enRama('Front', 'HU-695')]), 'CRM en HU-695, Front en HU-695')
+  assert.equal(
+    resumenRamas(['A', 'B', 'C', 'D', 'E'].map(r => enRama(r, 'x')).concat(fila('RRHH', false))),
+    'A en x, B en x, C en x, 2 más fuera de dev · resto en dev',
+  )
+})
+
+test('migraciones: texto de los trabajos y pasos a mostrar', () => {
+  assert.equal(textoTrabajo('migrar'), 'Migrando')
+  assert.equal(resumenServicios({ ...base, trabajos: [{ servicio: 'CRM', tipo: 'migrar' }] }), 'Migrando CRM…')
+  assert.ok(pasosMigrar('CRM', 2).startsWith('2 migraciones pendientes en tu BD de CRM.'))
+})
+
 test('resumen de repos plegado', () => {
   const datos = { actualizadoEn: 1, avisos: [], filas: [fila('CRM', true), fila('RRHH', false), { ...fila('Users', true), pendientesBd: 2 }] }
-  assert.equal(resumenRepos(datos, base), '2 atrasados · 1 con BD pendiente')
-  assert.equal(resumenRepos({ ...datos, filas: [fila('RRHH', false)] }, base), 'Al día')
+  assert.equal(resumenRepos(datos, base), 'Todos en dev · 2 atrasados · 1 con BD pendiente')
+  assert.equal(resumenRepos({ ...datos, filas: [fila('RRHH', false)] }, base), 'En dev · al día')
   assert.equal(resumenRepos(datos, { ...base, lote: { total: 2, hechos: 1, actual: 'CRM' } }), 'Trayendo dev 2/2: CRM…')
   assert.equal(resumenRepos(datos, { ...base, carpetaRaiz: '' }), 'Falta la carpeta raíz')
 })

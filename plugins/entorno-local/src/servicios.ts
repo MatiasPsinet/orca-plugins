@@ -80,6 +80,18 @@ export function comandoTraerDev(s: Service, plan: PlanTraerDev): string {
 }
 
 /**
+ * Aplicar las migraciones pendientes con el servicio abajo, para que no use la BD a medio migrar.
+ * En Docker la imagen se reconstruye: si hay migraciones nuevas en el código, la app también cambió.
+ */
+export function comandoMigrar(s: Service, ef: string): string {
+  if (s.modo === 'docker' && s.compose) {
+    const { cli, servicio } = s.compose
+    return [`${cli} stop ${servicio}`, ef, `${cli} up -d --build --no-deps ${servicio}`].join(' && ')
+  }
+  return conEntorno(s, `${ef} && ${s.run}`)
+}
+
+/**
  * Lo que se agrega al final del comando para saber cómo terminó. El texto se arma con `+` para que
  * el eco del comando en la terminal no contenga la marca y se confunda con el resultado.
  */

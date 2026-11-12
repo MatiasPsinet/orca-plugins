@@ -4,7 +4,7 @@ import {
   atom, plugin, read, set, update,
 } from 'orca'
 import type {
-  AjusteServicio, Aviso, Configuracion, EstadoAjuste, EstadoServicios, PlanTraerDev, RamasRepo, RepoDetectado, RepoRow, RepoSnapshot,
+  AjusteServicio, Aviso, Configuracion, EstadoAjuste, EstadoServicios, PlanTraerDev, RamasRepo, RepoDetectado, RepoRow, RepoSnapshot, Trabajo,
 } from './protocol'
 import './protocol'
 
@@ -274,19 +274,34 @@ export function fechaCorta(ms: number): string {
 /** El reporte quedó atrás del estado: la automatización revisó después y no había nada nuevo que contar. */
 export const reporteViejo = (s: RepoSnapshot) => !!s.reporteEn && s.reporteEn < s.actualizadoEn - 60_000
 
-type Valor = { texto: string; nombre: string; alerta: boolean; detalle: string }
+type Valor = { texto: string; nombre: string; alerta: boolean; detalle: string; migrar: boolean }
 
 export function valores(f: RepoRow): Valor[] {
   return [
-    { texto: `Mod ${f.sinCommit > 0 ? f.sinCommit : '–'}`, nombre: 'cambios sin commit', alerta: false, detalle: f.detalle.sinCommit },
-    { texto: `Atr ${f.atraso > 0 ? `⚠ ${f.atraso}` : '–'}`, nombre: 'atraso con dev', alerta: f.atraso > 0, detalle: f.detalle.atraso },
+    { texto: `Mod ${f.sinCommit > 0 ? f.sinCommit : '–'}`, nombre: 'cambios sin commit', alerta: false, detalle: f.detalle.sinCommit, migrar: false },
+    { texto: `Atr ${f.atraso > 0 ? `⚠ ${f.atraso}` : '–'}`, nombre: 'atraso con dev', alerta: f.atraso > 0, detalle: f.detalle.atraso, migrar: false },
     {
       texto: `BD ${f.pendientesBd === null ? '–' : f.pendientesBd > 0 ? `⚠ ${f.pendientesBd}` : '✓'}`,
       nombre: 'base de datos',
       alerta: (f.pendientesBd ?? 0) > 0,
       detalle: f.detalle.bd,
+      migrar: !!f.migrar,
     },
   ]
+}
+
+/** Cómo se nombra en el panel lo que el worker está haciendo con un servicio. */
+export const textoTrabajo = (t: Trabajo['tipo']) =>
+  t === 'traerDev' ? 'Trayendo dev' : t === 'migrar' ? 'Migrando' : 'Relanzando'
+
+/** Los pasos que corre «Aplicar migraciones», para mostrarlos antes de presionarlo. */
+export function pasosMigrar(repo: string, n: number): string {
+  return [
+    `${n === 1 ? '1 migración pendiente' : `${n} migraciones pendientes`} en tu BD de ${repo}. En la terminal del servicio:`,
+    '1. detener el servicio (o su contenedor)',
+    '2. dotnet ef database update',
+    '3. volver a levantarlo (en Docker, reconstruyendo la imagen)',
+  ].join('\n')
 }
 
 const MAX_LINEAS = 6
@@ -305,19 +320,42 @@ export function tooltipCorto(texto: string, pista = 'clic para ver todo'): strin
   return [...visibles, `…y ${lineas.length - visibles.length} líneas más (${pista})`].join('\n')
 }
 
-/** El detalle completo de un valor de Repos, debajo de la lista, donde el texto largo sí cabe. */
-const detalleAbierto = atom<{ titulo: string; texto: string } | null>(null)
-const verDetalle = (titulo: string, texto: string) => set(detalleAbierto, { titulo, texto })
+/**
+ * El detalle completo de un valor de Repos, debajo de la lista, donde el texto largo sí cabe. `migrar`:
+ * el de BD con migraciones pendientes, que se pueden aplicar desde ahí.
+ */
+const detalleAbierto = atom<{ titulo: string; texto: string; migrar: RepoRow | null } | null>(null)
+const verDetalle = (titulo: string, texto: string, migrar: RepoRow | null = null) => {
+  set(selectorRama, null)
+  set(detalleAbierto, { titulo, texto, migrar })
+}
+
+async function migrar(fila: RepoRow) {
+  set(detalleAbierto, null)
+  await iniciar(() => plugin.request('repos.migrar', { carpeta: fila.carpeta }))
+}
 
 function DetalleRepo() {
   const d = read(detalleAbierto)
+  const e = read(estado)
   if (!d) return null
+  const fila = d.migrar
+  const ocupado = !!fila && (e.lote !== null || e.actualizandoRepos || e.trabajos.some(t => t.servicio === fila.repo))
   return (
     <Callout tone="neutral" title={capitalizar(d.titulo)}>
       <Stack gap="xs">
         {d.texto.split('\n').map(l => (l.trim() ? <Text size="sm">{l}</Text> : <Text size="xs"> </Text>))}
-        <Row justify="end">
+        {fila ? <Text size="xs"> </Text> : null}
+        {fila ? pasosMigrar(fila.repo, fila.pendientesBd ?? 0).split('\n').map(l => <Text size="sm">{l}</Text>) : null}
+        <Row justify="end" gap="xs">
           <Button size="xs" variant="ghost" onPress={() => set(detalleAbierto, null)}>Cerrar</Button>
+          {fila ? (
+            <Button size="xs" variant="solid" tone="warning" disabled={ocupado}
+              tooltip={ocupado ? 'Espera a que termine lo que está en curso' : undefined}
+              onPress={() => migrar(fila)}>
+              Aplicar migraciones
+            </Button>
+          ) : null}
         </Row>
       </Stack>
     </Callout>
@@ -358,7 +396,7 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
 export function resumenServicios(e: EstadoServicios): string {
   if (e.totalServicios === 0) return 'ninguno elegido'
   if (e.resultados.length === 0) return 'Verificando…'
-  const enCurso = e.trabajos.map(t => `${t.tipo === 'traerDev' ? 'Trayendo dev a' : 'Relanzando'} ${t.servicio}…`)
+  const enCurso = e.trabajos.map(t => `${t.tipo === 'traerDev' ? 'Trayendo dev a' : textoTrabajo(t.tipo)} ${t.servicio}…`)
   if (enCurso.length > 0) return enCurso.join(' · ')
   const caidos = e.resultados.filter(r => !r.up).map(r => r.name)
   const arriba = e.resultados.length - caidos.length
@@ -386,7 +424,20 @@ export function resumenRepos(data: RepoSnapshot | null, e: EstadoServicios): str
     conBd ? `${conBd} con BD pendiente` : '',
     conCambios ? `${conCambios} con cambios` : '',
   ].filter(Boolean)
-  return partes.length ? partes.join(' · ') : 'Al día'
+  const estadoRepos = partes.length ? partes.join(' · ') : 'al día'
+  return `${capitalizar(resumenRamas(data.filas))} · ${estadoRepos}`
+}
+
+const MAX_RAMAS = 3
+
+/** En qué rama está cada repo, nombrando solo los que no están en dev: «CRM en HU-695 · resto en dev». */
+export function resumenRamas(filas: RepoRow[]): string {
+  const fuera = filas.filter(f => f.rama !== 'dev')
+  if (fuera.length === 0) return filas.length === 1 ? 'en dev' : 'todos en dev'
+  const nombrados = fuera.slice(0, MAX_RAMAS).map(f => `${f.repo} en ${f.rama}`)
+  if (fuera.length > MAX_RAMAS) nombrados.push(`${fuera.length - MAX_RAMAS} más fuera de dev`)
+  const enDev = filas.length - fuera.length
+  return enDev > 0 ? `${nombrados.join(', ')} · resto en dev` : nombrados.join(', ')
 }
 
 async function leerEstado() {
@@ -619,7 +670,8 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
   // Los repos se llaman igual que su servicio en el panel.
   const reiniciando = e.trabajos.some(t => t.servicio === fila.repo && t.tipo === 'relanzar')
   const ocupadoEste = e.trabajos.some(t => t.servicio === fila.repo)
-  const bloqueado = e.lote !== null || e.actualizandoRepos || reiniciando
+  const migrandoEste = e.trabajos.some(t => t.servicio === fila.repo && t.tipo === 'migrar')
+  const bloqueado = e.lote !== null || e.actualizandoRepos || reiniciando || migrandoEste
   return (
     <Stack gap="xs">
     <Row justify="between" align="center" gap="sm">
@@ -643,6 +695,8 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
       <Row gap="xs" align="center">
         {trayendoEste ? (
           <Badge tone="warning">Trayendo…</Badge>
+        ) : migrandoEste ? (
+          <Badge tone="warning">Migrando…</Badge>
         ) : fila.traerDev ? (
           <IconButton
             icon="download"
@@ -665,8 +719,8 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
             size="xs"
             variant="ghost"
             tone={v.alerta ? 'warning' : 'neutral'}
-            tooltip={tooltipCorto(v.detalle)}
-            onPress={() => verDetalle(`${fila.repo}: ${v.nombre}`, v.detalle)}
+            tooltip={v.migrar ? `${tooltipCorto(v.detalle)}\nClic para aplicarlas.` : tooltipCorto(v.detalle)}
+            onPress={() => verDetalle(`${fila.repo}: ${v.nombre}`, v.detalle, v.migrar ? fila : null)}
           >
             {v.texto}
           </Button>
@@ -694,7 +748,7 @@ function Servicios() {
           <Row justify="between" align="center">
             <Row gap="sm" align="center">
               <Badge tone={trabajo ? 'warning' : r.up ? 'success' : 'danger'}>
-                {trabajo?.tipo === 'traerDev' ? 'Trayendo dev' : trabajo ? 'Relanzando' : r.up ? 'Arriba' : 'Caído'}
+                {trabajo ? textoTrabajo(trabajo.tipo) : r.up ? 'Arriba' : 'Caído'}
               </Badge>
               <Text size="sm">{r.name}</Text>
             </Row>
@@ -721,6 +775,7 @@ function Servicios() {
                 label={`Relanzar ${r.name}`}
                 tooltip={trabajo?.tipo === 'traerDev'
                   ? `${r.name} está trayendo dev; espera a que termine`
+                  : trabajo?.tipo === 'migrar' ? `${r.name} está aplicando migraciones; espera a que termine`
                   : trabajo ? `${r.name} se está relanzando`
                     : `${r.up ? 'Reiniciar' : 'Levantar'} ${r.name} en su terminal\n/health: ${r.detail}`}
                 size="sm"
