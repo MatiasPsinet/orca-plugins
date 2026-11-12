@@ -411,7 +411,7 @@ export function resumenRepos(data: RepoSnapshot | null, e: EstadoServicios): str
   const nombre = (carpeta: string) => data?.filas.find(f => f.carpeta === carpeta)?.repo ?? carpeta
   if (e.lote) {
     return e.lote.total > 1
-      ? `Trayendo dev ${e.lote.hechos + 1}/${e.lote.total}: ${nombre(e.lote.actual)}…`
+      ? `Trayendo dev ${Math.min(e.lote.hechos + 1, e.lote.total)}/${e.lote.total}: ${nombre(e.lote.actual)}…`
       : `Trayendo dev a ${nombre(e.lote.actual)}…`
   }
   if (e.actualizandoRepos) return 'Actualizando…'
@@ -855,7 +855,7 @@ export default function Panel() {
               disabled={bloqueado || sinRaiz}
               onPress={() => traer(pendientesTraer)}
             >
-              {lote && lote.total > 1 ? `${lote.hechos + 1}/${lote.total}…` : `Traer todo (${pendientesTraer.length})`}
+              {lote && lote.total > 1 ? `${Math.min(lote.hechos + 1, lote.total)}/${lote.total}…` : `Traer todo (${pendientesTraer.length})`}
             </Button>
           ) : null}
           <Button icon="refresh" size="xs" variant="outline" disabled={bloqueado || sinRaiz} onPress={actualizar}>
@@ -870,7 +870,7 @@ export default function Panel() {
         <Callout
           tone="accent"
           title={lote.total > 1
-            ? `Trayendo dev (${lote.hechos + 1} de ${lote.total}): ${filaEnCurso?.repo ?? lote.actual}…`
+            ? `Trayendo dev (${Math.min(lote.hechos + 1, lote.total)} de ${lote.total}): ${filaEnCurso?.repo ?? lote.actual}…`
             : `Trayendo dev a ${filaEnCurso?.repo ?? lote.actual}…`}
         >
           <Stack gap="sm">

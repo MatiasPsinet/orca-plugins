@@ -733,17 +733,17 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     void (async () => {
       const resultados: { ok: boolean; texto: string }[] = []
       try {
-        for (const { repo, plan } of cola) {
-          lote = { ...lote!, actual: repo.carpeta }
+        for (const [i, { repo, plan }] of cola.entries()) {
+          lote = { ...lote!, hechos: i, actual: repo.carpeta }
           resultados.push(await traerUno(repo, plan))
-          lote = { ...lote!, hechos: lote!.hechos + 1 }
         }
-        await actualizarRepos().catch(() => undefined)
       } finally {
+        // Se cierra antes de revisar los repos: con todos hechos, el panel mostraba «3 de 2» durante la revisión.
         lote = null
         const lineas = resultados.length > 1 ? resultados.map(r => `${r.ok ? '✓' : '✗'} ${r.texto}`) : resultados.map(r => r.texto)
         avisoRepos = { tone: resultados.every(r => r.ok) ? 'success' : 'danger', lineas }
       }
+      await actualizarRepos().catch(() => undefined)
     })()
     return { iniciado: true }
   })
