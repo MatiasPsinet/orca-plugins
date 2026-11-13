@@ -7,7 +7,7 @@ import type {
   Aviso, CambioRama, Configuracion, EstadoServicios, Lote, PlanTraerDev, RamasRepo, RepoDetectado, ServiceResult, Trabajo,
 } from './protocol'
 import {
-  REPORTE_RELATIVO, archivosDeStatus, archivosQuePisa, carpetaRaiz, choques, estadoPath, fijarRaiz, listaRamas, mensajeStash,
+  archivosDeStatus, archivosQuePisa, carpetaRaiz, choques, estadoPath, fijarRaiz, listaRamas, mensajeStash,
   normalizarRaiz, parseSnapshot, stashDeRama,
 } from './repos'
 import {
@@ -39,8 +39,7 @@ async function leerSnapshot(carpetasVisibles: string[]) {
   try {
     const [json, info] = await Promise.all([readFile(estadoPath(), 'utf8'), stat(estadoPath())])
     const snapshot = parseSnapshot(json, info.mtimeMs)
-    const reporte = await stat(`${carpetaRaiz()}\\${REPORTE_RELATIVO.replace('/', '\\')}`).catch(() => null)
-    return { ...snapshot, reporteEn: reporte?.mtimeMs ?? null, filas: snapshot.filas.filter(f => carpetasVisibles.includes(f.carpeta)) }
+    return { ...snapshot, filas: snapshot.filas.filter(f => carpetasVisibles.includes(f.carpeta)) }
   } catch {
     return null
   }
@@ -147,6 +146,9 @@ const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const STATUS_ID = 'servicios'
 const INTERVAL_MS = 30_000
 const TIMEOUT_MS = 5_000
+/** Cada cuánto se vuelve a comparar con origin/dev sin que nadie presione Actualizar. */
+const REVISION_REPOS_MS = 60 * 60_000
+const CHEQUEO_REVISION_MS = 5 * 60_000
 
 type Fetcher = (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; status: number }>
 
@@ -169,6 +171,7 @@ export function summarize(results: ServiceResult[]) {
 }
 
 let timer: ReturnType<typeof setInterval> | undefined
+let timerRevision: ReturnType<typeof setInterval> | undefined
 
 export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch): void {
   let previouslyUp = new Set<string>()
@@ -525,7 +528,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     const nombre = repo.nombre
     if (corriendo.has(nombre)) return { ok: false, texto: `${nombre} estaba ocupado; no se trajo nada` }
 
-    // El reporte puede tener horas: se revisa el repo de nuevo antes de tocarlo.
+    // El estado puede tener horas: se revisa el repo de nuevo antes de tocarlo.
     const dir = `${carpetaRaiz()}\\${repo.carpeta}`
     try {
       const rama = await git(dir, ['branch', '--show-current'])
@@ -890,20 +893,6 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     })
     return { iniciado: true }
   })
-  // El reporte vive en <raíz>/Sync; se abre en el workspace de carpeta que apunte a la raíz.
-  const abrirReporte = async () => {
-    const normal = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-    const { workspaces } = await orca.host.call('workspace.list', {})
-    const ws = workspaces.find(w => w.kind === 'folder' && normal(w.path) === normal(carpetaRaiz()))
-    if (!ws) throw new Error('Agrega la carpeta raíz como workspace de carpeta en Orca para abrir el reporte.')
-    await orca.host.call('editor.open', { workspaceId: ws.id, path: REPORTE_RELATIVO })
-    return { opened: true }
-  }
-  orca.panels.handle('reporte.abrir', abrirReporte)
-  orca.commands.register('entorno.reporte', async () => {
-    await abrirReporte()
-    return 'Reporte de sincronización abierto'
-  })
   void refresh()
   // El estado también lo escribe la automatización de Orca (o el script a mano): si cambió, el panel recarga.
   let mtimeEstado: number | null = null
@@ -919,9 +908,21 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     void refresh()
     void vigilarEstado()
   }, INTERVAL_MS)
+
+  // Se mide desde el último estado escrito, así un Actualizar a mano o un reinicio del worker no la adelantan.
+  const revisarSiToca = async () => {
+    if (!carpetaRaiz() || reposOcupados()) return
+    const info = await stat(estadoPath()).catch(() => null)
+    if (info && Date.now() - info.mtimeMs < REVISION_REPOS_MS) return
+    await actualizarRepos().catch(() => undefined)
+  }
+  void raizLista.then(revisarSiToca)
+  timerRevision = setInterval(() => void revisarSiToca(), CHEQUEO_REVISION_MS)
 }
 
 export function deactivate(): void {
   if (timer) clearInterval(timer)
+  if (timerRevision) clearInterval(timerRevision)
   timer = undefined
+  timerRevision = undefined
 }

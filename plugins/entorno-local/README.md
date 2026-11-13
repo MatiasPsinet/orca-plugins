@@ -53,7 +53,7 @@ Cada servicio tiene dos botones al lado del de reiniciar:
 - Local: corta lo que corre con Ctrl+C, espera el prompt y vuelve a lanzar el servicio. Los backends arrancan con los logs de ASP.NET Core, EF Core y HttpClient en Warning (variables de esa sesión, sin tocar `appsettings`).
 - Docker: `docker compose -p <proyecto> -f <compose> up -d --force-recreate --no-deps <servicio>`, con el proyecto y el compose del contenedor; recrea solo la app sin tocar la base ni los demás contenedores.
 
-**Repos.** Por repo: archivos con cambios sin commit, atraso respecto de `origin/dev` y migraciones pendientes en tu BD. Al pasar el mouse por cada valor se ve un resumen corto, y con un clic el detalle completo debajo de la lista: los commits que llegaron, los archivos que piden algo después del pull, los conflictos que tendría tu rama, las migraciones pendientes y el comando para aplicarlas. El reporte de sincronización se abre con su propio botón, al final.
+**Repos.** Por repo: archivos con cambios sin commit, atraso respecto de `origin/dev` y migraciones pendientes en tu BD. Al pasar el mouse por cada valor se ve un resumen corto, y con un clic el detalle completo debajo de la lista: los commits que llegaron, los archivos que piden algo después del pull, los conflictos que tendría tu rama, las migraciones pendientes y el comando para aplicarlas.
 
 Con Repos plegado, la línea de resumen dice en qué rama está cada repo, nombrando solo los que no están en `dev` («CRM en HU-695 · resto en dev»).
 
@@ -70,7 +70,7 @@ Con **Traer todo** lo hace con todos los atrasados, uno a la vez. Un repo sin se
 
 Los trabajos largos siguen aunque cierres el panel; al volver a abrirlo se ve en qué van o cómo terminaron. Las secciones se pueden plegar a una línea con su resumen.
 
-El estado de los repos lo calcula `scripts/sync-repos.ps1` y lo guarda en la subcarpeta `Sync` de tu carpeta raíz. El script no cambia nada en los repos; se puede usar también desde una automatización:
+El estado de los repos lo calcula `scripts/sync-repos.ps1` y lo guarda en la subcarpeta `Sync` de tu carpeta raíz. El plugin lo vuelve a correr solo cuando el último estado tiene más de una hora (lo revisa al abrir Orca y cada 5 minutos), así el panel muestra lo que llegó a `origin/dev` sin presionar Actualizar. El script no cambia nada en los repos; también se puede correr a mano:
 
 ```powershell
 pwsh -File scripts/sync-repos.ps1 -Raiz C:\Users\tu-usuario\Dev -Repos Module-CRM,Angular-Frontend
@@ -82,7 +82,7 @@ Con `-Precheck` sale con código 0 solo si hay novedades que no se habían avisa
 
 - **Leer y cambiar sus propios ajustes**: la carpeta raíz y los repos elegidos.
 - **Leer y escribir en terminales**: para reiniciar servicios y traer dev en la terminal de cada repo.
-- **Ver tus workspaces y abrir archivos**: para encontrar el workspace de la carpeta raíz y abrir el reporte de sincronización.
+- **Ver tus workspaces**: para encontrar la terminal de cada repo.
 - **Notificaciones**: el aviso de servicio caído.
 
 Además corre su propio código en tu equipo (`trusted-worker`): ejecuta `git`, `pwsh` y la CLI de Orca con tu usuario.

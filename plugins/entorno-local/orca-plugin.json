@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "entorno-local",
   "name": "Entorno Local",
-  "version": "0.18.2",
+  "version": "0.19.0",
   "description": "Detecta los repos y servicios de tu carpeta de desarrollo: salud en la barra de estado, reiniciar y traer dev desde un panel.",
   "engines": {
     "orca": ">=1.4.248"
@@ -24,10 +24,6 @@
       {
         "id": "entorno.verificar",
         "title": "Entorno local: verificar servicios ahora"
-      },
-      {
-        "id": "entorno.reporte",
-        "title": "Entorno local: abrir reporte de sincronización"
       }
     ],
     "statusBarItems": [
@@ -69,9 +65,6 @@
     },
     {
       "kind": "workspace:read"
-    },
-    {
-      "kind": "workspace:write"
     },
     {
       "kind": "settings:own"

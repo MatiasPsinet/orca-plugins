@@ -28,8 +28,6 @@ export type RepoRow = {
 
 export type RepoSnapshot = {
   actualizadoEn: number
-  /** Cuándo se escribió Sync/reporte.md; el agente solo lo reescribe si hay novedades. */
-  reporteEn?: number | null
   filas: RepoRow[]
   avisos: string[]
 }
@@ -140,7 +138,6 @@ declare module 'orca' {
     'config.get': { input: Record<string, never>; output: Configuracion }
     'config.elegir': { input: { carpetas: string[] }; output: Configuracion }
     'repos.refresh': { input: Record<string, never>; output: Inicio }
-    'reporte.abrir': { input: Record<string, never>; output: { opened: boolean } }
     /** Detiene el servicio, aplica las migraciones pendientes en su terminal y lo vuelve a levantar. */
     'repos.migrar': { input: { carpeta: string }; output: Inicio }
     'rama.listar': { input: { carpeta: string }; output: RamasRepo | { error: string } }

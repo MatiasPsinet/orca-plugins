@@ -264,16 +264,6 @@ export function haceCuanto(at: number, ahora = Date.now()): string {
 
 const capitalizar = (texto: string) => texto.charAt(0).toUpperCase() + texto.slice(1)
 
-const dos = (n: number) => String(n).padStart(2, '0')
-/** "10/11 14:01", en la hora local del equipo. */
-export function fechaCorta(ms: number): string {
-  const f = new Date(ms)
-  return `${dos(f.getDate())}/${dos(f.getMonth() + 1)} ${dos(f.getHours())}:${dos(f.getMinutes())}`
-}
-
-/** El reporte quedó atrás del estado: la automatización revisó después y no había nada nuevo que contar. */
-export const reporteViejo = (s: RepoSnapshot) => !!s.reporteEn && s.reporteEn < s.actualizadoEn - 60_000
-
 type Valor = { texto: string; nombre: string; alerta: boolean; detalle: string; migrar: boolean }
 
 export function valores(f: RepoRow): Valor[] {
@@ -487,14 +477,6 @@ const relanzar = (name: string) => iniciar(() => plugin.request('servicio.relanz
 const traer = (filas: RepoRow[]) => iniciar(() => plugin.request('repos.traer', { carpetas: filas.map(f => f.carpeta) }))
 const actualizar = () => iniciar(() => plugin.request('repos.refresh', {}))
 
-async function abrirReporte() {
-  set(error, null)
-  try {
-    await plugin.request('reporte.abrir', {})
-  } catch (e) {
-    set(error, e instanceof Error && e.message ? e.message : 'No se pudo abrir el reporte.')
-  }
-}
 
 async function abrirConfig() {
   set(rechazo, null)
@@ -662,7 +644,7 @@ function CambiarRama({ s }: { s: SelectorRama }) {
   )
 }
 
-// Las celdas de Table no tienen hover; los botones sí, y al presionarlos abren el reporte.
+// Las celdas de Table no tienen hover; los botones sí, y al presionarlos abren el detalle bajo la lista.
 function FilaRepo({ fila }: { fila: RepoRow }) {
   const e = read(estado)
   const selector = read(selectorRama)
@@ -899,22 +881,6 @@ export default function Panel() {
           description="Presiona Actualizar para revisar los repos (tarda cerca de un minuto)."
           icon="branch"
         />
-      )}
-
-      {data?.reporteEn ? (
-        <Stack gap="xs">
-          <Button icon="file-text" variant="ghost" onPress={abrirReporte}>
-            Abrir reporte ({fechaCorta(data.reporteEn)})
-          </Button>
-          {reporteViejo(data) ? (
-            <Text size="xs" muted>
-              Es anterior al último estado ({fechaCorta(data.actualizadoEn)}): se reescribe solo cuando hay novedades,
-              así que lo que diga puede estar ya resuelto.
-            </Text>
-          ) : null}
-        </Stack>
-      ) : (
-        <Button icon="file-text" variant="ghost" onPress={abrirReporte}>Abrir reporte completo</Button>
       )}
       </Stack>
       </Collapsible>

@@ -11,7 +11,6 @@ export const fijarRaiz = (valor: unknown) => {
 }
 export const carpetaRaiz = () => raiz
 export const estadoPath = () => `${raiz}\\Sync\\estado-actual.json`
-export const REPORTE_RELATIVO = 'Sync/reporte.md'
 
 type RawRepo = {
   repo: string
