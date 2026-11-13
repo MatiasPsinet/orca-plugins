@@ -380,55 +380,6 @@ const ocupado = (e: EstadoServicios) => e.trabajos.length > 0 || e.lote !== null
 const serviciosAbierto = atom('serviciosAbierto', true, { persist: 'plugin' })
 const reposAbierto = atom('reposAbierto', true, { persist: 'plugin' })
 
-/** Orden elegido a mano: nombres de servicio y carpetas de repo. */
-const ordenServicios = atom<string[]>('ordenServicios', [], { persist: 'plugin' })
-const ordenRepos = atom<string[]>('ordenRepos', [], { persist: 'plugin' })
-const ordenando = atom<'servicios' | 'repos' | null>(null)
-
-/** Lo que no está en `orden` (un repo recién elegido) va al final, en el orden en que llegó. */
-export function ordenar<T>(items: readonly T[], clave: (item: T) => string, orden: readonly string[]): T[] {
-  const posicion = (item: T) => {
-    const i = orden.indexOf(clave(item))
-    return i === -1 ? orden.length : i
-  }
-  return items.map((item, i) => ({ item, i })).sort((a, b) => posicion(a.item) - posicion(b.item) || a.i - b.i).map(x => x.item)
-}
-
-/** El orden completo después de mover `clave` un lugar hacia arriba (-1) o abajo (1). */
-export function mover(claves: readonly string[], clave: string, delta: -1 | 1): string[] {
-  const nuevo = [...claves]
-  const i = nuevo.indexOf(clave)
-  const j = i + delta
-  if (i === -1 || j < 0 || j >= nuevo.length) return nuevo
-  ;[nuevo[i], nuevo[j]] = [nuevo[j], nuevo[i]]
-  return nuevo
-}
-
-function Flechas({ claves, clave, orden, nombre }: {
-  claves: string[]; clave: string; orden: typeof ordenServicios; nombre: string
-}) {
-  const i = claves.indexOf(clave)
-  return (
-    <Row gap="xs" align="center">
-      <Button size="xs" variant="ghost" tooltip={`Subir ${nombre}`} disabled={i <= 0}
-        onPress={() => set(orden, mover(claves, clave, -1))}>↑</Button>
-      <Button size="xs" variant="ghost" tooltip={`Bajar ${nombre}`} disabled={i === claves.length - 1}
-        onPress={() => set(orden, mover(claves, clave, 1))}>↓</Button>
-    </Row>
-  )
-}
-
-function BotonOrdenar({ seccion, disabled }: { seccion: 'servicios' | 'repos'; disabled?: boolean }) {
-  const activo = read(ordenando) === seccion
-  return (
-    <Button size="xs" variant={activo ? 'solid' : 'ghost'} disabled={disabled && !activo}
-      tooltip={activo ? 'Terminar de ordenar' : 'Mover las filas con ↑ ↓; el orden queda guardado'}
-      onPress={() => set(ordenando, activo ? null : seccion)}>
-      {activo ? 'Listo' : 'Ordenar'}
-    </Button>
-  )
-}
-
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
 
 /** La línea que se ve con Servicios plegado. */
@@ -694,9 +645,8 @@ function CambiarRama({ s }: { s: SelectorRama }) {
 }
 
 // Las celdas de Table no tienen hover; los botones sí, y al presionarlos abren el detalle bajo la lista.
-function FilaRepo({ fila, claves }: { fila: RepoRow; claves: string[] }) {
+function FilaRepo({ fila }: { fila: RepoRow }) {
   const e = read(estado)
-  const moviendo = read(ordenando) === 'repos'
   const selector = read(selectorRama)
   const trayendoEste = e.lote?.actual === fila.carpeta
   // Los repos se llaman igual que su servicio en el panel.
@@ -724,7 +674,6 @@ function FilaRepo({ fila, claves }: { fila: RepoRow; claves: string[] }) {
           {fila.rama}
         </Button>
       </Stack>
-      {moviendo ? <Flechas claves={claves} clave={fila.carpeta} orden={ordenRepos} nombre={fila.repo} /> : (
       <Row gap="xs" align="center">
         {trayendoEste ? (
           <Badge tone="warning">Trayendo…</Badge>
@@ -759,7 +708,6 @@ function FilaRepo({ fila, claves }: { fila: RepoRow; claves: string[] }) {
           </Button>
         ))}
       </Row>
-      )}
     </Row>
     {selector?.carpeta === fila.carpeta ? <CambiarRama s={selector} /> : null}
     </Stack>
@@ -774,18 +722,9 @@ function Servicios() {
   }
   if (e.resultados.length === 0) return <Spinner label="Verificando servicios" />
 
-  const lista = ordenar(e.resultados, r => r.name, read(ordenServicios))
-  const claves = lista.map(r => r.name)
-  const moviendo = read(ordenando) === 'servicios'
-
   return (
     <Stack gap="sm">
-      {lista.length > 1 ? (
-        <Row justify="end">
-          <BotonOrdenar seccion="servicios" />
-        </Row>
-      ) : null}
-      {lista.map(r => {
+      {e.resultados.map(r => {
         const trabajo = e.trabajos.find(t => t.servicio === r.name)
         return (
           <Row justify="between" align="center">
@@ -795,7 +734,6 @@ function Servicios() {
               </Badge>
               <Text size="sm">{r.name}</Text>
             </Row>
-            {moviendo ? <Flechas claves={claves} clave={r.name} orden={ordenServicios} nombre={r.name} /> : (
             <Row gap="xs" align="center">
               <IconButton
                 icon="info"
@@ -829,7 +767,6 @@ function Servicios() {
                 onPress={() => relanzar(r.name)}
               />
             </Row>
-            )}
           </Row>
         )
       })}
@@ -852,8 +789,6 @@ export default function Panel() {
   const pendientesTraer = data ? paraTraer(data.filas) : []
   const bloqueado = e.lote !== null || e.actualizandoRepos
   const sinRaiz = !e.carpetaRaiz
-  const filas = data ? ordenar(data.filas, f => f.carpeta, read(ordenRepos)) : []
-  const clavesRepos = filas.map(f => f.carpeta)
 
   return (
     <Stack gap="md">
@@ -892,7 +827,6 @@ export default function Panel() {
           {data ? capitalizar(haceCuanto(data.actualizadoEn)) : 'Sin datos'}
         </Text>
         <Row gap="xs" align="center">
-          {filas.length > 1 ? <BotonOrdenar seccion="repos" /> : null}
           {pendientesTraer.length > 1 || (lote && lote.total > 1) ? (
             <Button
               icon="download"
@@ -937,7 +871,7 @@ export default function Panel() {
 
       {data ? (
         <Stack gap="sm">
-          {filas.map(f => <FilaRepo fila={f} claves={clavesRepos} />)}
+          {data.filas.map(f => <FilaRepo fila={f} />)}
           <DetalleRepo />
           <AvisoCallout aviso={e.avisoRepos} />
         </Stack>
