@@ -2,10 +2,11 @@
 // El ⟳ (actualiza las dos) y el 🗑 (borra el token) van en la fila del título de la primera sección,
 // para no gastar una fila solo en ellos. Si falta el token (o venció), el panel muestra solo el
 // formulario: el token es uno solo para las dos secciones.
-import { atom, Button, IconButton, read, Row, Separator, set, Stack, Text, type OrcaNode, type PanelContext } from 'orca'
+import { atom, Button, IconButton, read, Row, Separator, set, settings, Stack, Text, type OrcaNode, type PanelContext } from 'orca'
+import { intervaloMs } from './intervalo'
 import * as prs from './prs'
 import * as sprint from './sprint'
-import { ahoraAtom } from './texto'
+import { ahoraAtom, estadoActualizacion, pasoDelReloj } from './texto'
 import { clearToken, TokenForm } from './token'
 
 /** Secciones desplegadas o plegadas (las dos abiertas por defecto). */
@@ -26,12 +27,52 @@ async function borrarToken(): Promise<void> {
   await recargar()
 }
 
+/**
+ * Las dos secciones son la misma data de Azure: se actualizan juntas, con un solo temporizador según
+ * el ajuste "Actualizar cada", y el panel muestra una sola hora de actualización.
+ */
+async function actualizarPeriodico(): Promise<void> {
+  if (estadosToken().some((e) => e !== null)) return
+  await Promise.all([sprint.loadSiCorresponde(), prs.cargando() ? Promise.resolve() : prs.actualizar()])
+}
+
+/** La actualización más vieja de las dos (lo que el panel muestra), o "…" si alguna está en curso. */
+function ultimaActualizacion(ahora: number): string | null {
+  const veces = [sprint.ultimaActualizacion(), prs.ultimaActualizacion()]
+  const conocidas = veces.filter((t): t is number => t !== null)
+  return estadoActualizacion(sprint.cargando() || prs.cargando(), conocidas.length ? Math.min(...conocidas) : null, ahora)
+}
+
+const estadosToken = () => [sprint.tokenState(), prs.tokenState()]
+
 export function setup(ctx: PanelContext) {
   const dejarSprint = sprint.setup(ctx)
   const dejarPrs = prs.setup()
-  // Adelanta la hora de los "hace X min" aunque no llegue data nueva.
-  const reloj = setInterval(() => set(ahoraAtom, Date.now()), 30_000)
+  // Al abrir el panel, los PR también se vuelven a pedir (el sprint lo pide sprint.setup).
+  void prs.actualizar()
+  let periodico: ReturnType<typeof setInterval> | undefined
+  let activo = true
+  const programar = async () => {
+    const ms = intervaloMs(await settings.get('intervalo').catch(() => undefined))
+    if (!activo) return
+    if (periodico) clearInterval(periodico)
+    periodico = setInterval(() => void actualizarPeriodico(), ms)
+  }
+  void programar()
+  const cambios = settings.onDidChange(() => void programar())
+  // Adelanta la hora de los "hace X" aunque no llegue data nueva: cada segundo mientras se muestran
+  // segundos, y si no cada 30 s (cada avance vuelve a dibujar el panel).
+  let ultimoPaso = Date.now()
+  const reloj = setInterval(() => {
+    const ahora = Date.now()
+    if (!pasoDelReloj([sprint.ultimaActualizacion(), prs.ultimaActualizacion()], ahora, ultimoPaso)) return
+    ultimoPaso = ahora
+    set(ahoraAtom, ahora)
+  }, 1_000)
   return () => {
+    activo = false
+    if (periodico) clearInterval(periodico)
+    cambios.dispose()
     clearInterval(reloj)
     dejarSprint()
     dejarPrs()
@@ -59,7 +100,7 @@ function Seccion(props: {
         {props.acciones ?? null}
       </Row>
       {props.resumen ? (
-        <Text size="xs" muted truncate>
+        <Text size="xs" muted>
           {props.resumen}
         </Text>
       ) : null}
@@ -69,7 +110,7 @@ function Seccion(props: {
 }
 
 export default function Panel() {
-  const estados = [sprint.tokenState(), prs.tokenState()]
+  const estados = estadosToken()
 
   if (estados.some((e) => e !== null)) {
     return (
@@ -90,6 +131,9 @@ export default function Panel() {
         alternar={() => set(prsOpenAtom, !prsAbierta)}
         acciones={
           <Row gap="none" align="center">
+            <Text size="xs" muted>
+              {ultimaActualizacion(read(ahoraAtom)) ?? ''}
+            </Text>
             <IconButton
               icon="refresh"
               label="Actualizar"

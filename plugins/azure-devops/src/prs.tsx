@@ -7,9 +7,18 @@ import {
 } from 'orca'
 import type { EstadoPrs, PrMio } from './protocol'
 import './protocol'
-import { ahoraAtom, CARGANDO, ERROR_CARGA, estadoActualizacion, haceCuanto } from './texto'
+import { CARGANDO, ERROR_CARGA, hace, haceCuanto } from './texto'
 
 const estado = atom<EstadoPrs | null>(null)
+
+/** Cuándo se trajeron los PR por última vez (para el reloj del panel). */
+export const ultimaActualizacion = (): number | null => read(estado)?.actualizadoEn ?? null
+
+/** Si el worker está pidiendo los PR. */
+export const cargando = (): boolean => {
+  const e = read(estado)
+  return !e || e.actualizando || e.estado === 'cargando'
+}
 /** PR con los comentarios desplegados en el panel. */
 const desplegados = atom<number[]>([])
 
@@ -90,7 +99,7 @@ function FilaPr({ pr }: { pr: PrMio }) {
         {pr.conflictos ? <Badge tone="danger">Conflictos</Badge> : null}
       </Row>
       <Link onPress={() => abrir(pr.url)}>{pr.titulo}</Link>
-      <Text size="xs" muted truncate>{pr.origen} → {pr.destino} · {haceCuanto(pr.creado)}</Text>
+      <Text size="xs" muted>{pr.origen} → {pr.destino} · {hace(pr.creado)}</Text>
       <Row gap="xs" align="center" wrap>
         <Button size="xs" variant="ghost" tone={n ? 'warning' : 'neutral'} disabled={!n}
           tooltip={n ? tooltipCorto(detalleComentarios(pr), abierto ? 'clic para ocultar' : 'clic para ver todo') : undefined}
@@ -146,11 +155,10 @@ export function prsSummary(): string {
     ? ['Ninguno activo']
     : [
         `${e.mios.length} ${e.mios.length === 1 ? 'activo' : 'activos'}`,
-        comentarios ? `${comentarios} ${comentarios === 1 ? 'comentario' : 'comentarios'} sin resolver` : 'nada sin resolver',
-        ...(conflictos ? [`${conflictos} con conflictos`] : []),
+        ...(comentarios ? [`💬 ${comentarios}`] : []),
+        ...(conflictos ? [`⚠️ ${conflictos} ${conflictos === 1 ? 'conflicto' : 'conflictos'}`] : []),
       ]
-  const actualizacion = estadoActualizacion(e.actualizando, e.actualizadoEn, read(ahoraAtom))
-  return [...partes, ...(actualizacion ? [actualizacion] : [])].join(' · ')
+  return partes.join(' · ')
 }
 
 export function PrsBody() {

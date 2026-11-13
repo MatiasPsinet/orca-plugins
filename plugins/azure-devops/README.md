@@ -8,8 +8,10 @@ uno en una sección plegable, con un solo Personal Access Token de solo lectura:
 - **Sprint**: los work items del sprint, historias (Product Backlog Item) y bugs, filtrados para ver lo
   tuyo y lo que está sin asignar.
 
-Cada sección muestra un resumen en su encabezado (comentarios sin resolver, PR con conflictos, cuántos
-work items se ven), así que plegadas ocupan una línea. Arriba, ⟳ actualiza las dos y 🗑 borra el token.
+Cada sección muestra un resumen corto bajo su título, así que plegadas ocupan poco: en Mis PR
+`2 activos · 💬 3 · ⚠️ 1 conflicto` (💬 comentarios sin resolver) y en el sprint
+`👥 equipo · 📋 visibles/total`. Arriba, `actualizado hace 1 min` dice cuándo se actualizaron (las
+dos van juntas), ⟳ actualiza las dos y 🗑 borra el token.
 
 Reemplaza a los plugins **Azure Sprint** y **Pull Requests**, que se conectaban cada uno a su manera y
 ya no están en el catálogo. Si tenías alguno instalado, desinstálalo con
@@ -35,15 +37,17 @@ Azure DevOps (editar los permisos no cambia su valor) y presiona ⟳.
 En **Settings → Plugins → Azure DevOps** se eligen:
 
 - **Proyecto de Azure DevOps:** su URL. Por defecto `https://dev.azure.com/psinet-ti/Psinet-core-app`.
-- **Actualizar cada:** cada cuánto se vuelven a traer los PR y el sprint: 30 segundos, 1, 2 (por
-  defecto), 5, 10 o 30 minutos. El ⟳ del panel actualiza en el momento.
+- **Actualizar cada:** cada cuánto se vuelven a traer los PR y el sprint, los dos juntos y con el
+  panel abierto: 30 segundos, 1, 2 (por defecto), 5, 10 o 30 minutos. El ⟳ del panel actualiza en el momento.
 
 ## Sección Sprint
 
-**Lista.** Cada item en dos líneas: ícono (📖 historia / 🐞 bug) y título, y debajo
-`#id · estado · asignado · hace cuánto se modificó`. Clic abre el item en Azure DevOps.
+**Lista.** Cada item en dos líneas: tipo (📖 historia / 🐞 bug / 🔍 spike) y el título completo (si es
+largo, sigue en la línea de abajo), y debajo `#id · estado · asignado · hace cuánto se modificó` (`3 d`, `2 h`). El
+botón ↗ a la derecha lo abre en Azure DevOps.
 
-**Filtros.** La sección "Filtros" está plegada por defecto y muestra un resumen en una línea. Adentro:
+**Filtros.** La sección "Filtros" está plegada por defecto y muestra un resumen debajo
+(`📖🐞🔍 · Mías + Sin asignar · Todos los estados`). Adentro:
 
 - **Tipo:** User Story, Bug y Spike, todos activos por defecto. "User Story" incluye los Product Backlog
   Item, que es como se llaman las historias en el proceso Scrum del proyecto.
@@ -57,8 +61,8 @@ En **Settings → Plugins → Azure DevOps** se eligen:
 Los filtros, el sprint, el equipo y qué secciones están abiertas se recuerdan al cerrar el panel, al
 reiniciar Orca y aunque el token venza.
 
-**Encabezado.** Nombre del sprint, equipo, cuántos work items se ven de cuántos hay y hace cuánto se
-actualizó. Con el panel abierto se actualiza solo según el ajuste "Actualizar cada", y con ⟳.
+**Encabezado.** Nombre del sprint y debajo `👥 equipo · 📋 visibles/total`. Con el panel abierto se
+actualiza solo según el ajuste "Actualizar cada", y con ⟳.
 
 ## Sección Mis PR
 
@@ -70,8 +74,8 @@ actualizó. Con el panel abierto se actualiza solo según el ajuste "Actualizar 
   con conflictos.
 - Si el PR es borrador o ya tiene conflictos con su rama destino.
 
-Al hacer clic en un PR (o en uno de la cola) se abre en el navegador. Se actualiza solo según el ajuste
-"Actualizar cada" (aunque el panel esté cerrado), y con ⟳.
+Al hacer clic en un PR (o en uno de la cola) se abre en el navegador. Se actualiza junto con el sprint: al
+abrir el panel, según el ajuste "Actualizar cada" y con ⟳.
 
 No muestra PR de otros en repos donde no tienes uno, ni los que te toca revisar, ni los completados.
 
@@ -99,8 +103,9 @@ formulario de `src/token.tsx` si falta el token. El contrato está en `src/proto
 - **Sprint**: `sprint.load` responde en el momento. Los errores (`no_token`, `token_invalid`,
   `azure_error`) viajan dentro de la respuesta (`{ ok: false, code, message }`), porque Orca convierte el
   `code` de un error lanzado en `action_failed`.
-- **Mis PR**: el worker consulta al activarse, según el ajuste "Actualizar cada" y al guardar el token; el panel lee el último
-  estado con `prs.get` y pide una consulta nueva con `prs.actualizar`.
+- **Mis PR**: el worker consulta al activarse y al guardar el token; el panel lee el último estado con
+  `prs.get` y pide una consulta nueva con `prs.actualizar` (al abrirse, con ⟳ y en la actualización
+  periódica, que el panel programa una sola vez para el sprint y los PR).
 
 Un 401, un 203 o una redirección de Azure cuentan como token inválido o vencido, salvo que el mismo token
 sí logre identificarse con `connectionData`: entonces lo que falta es un permiso, y se dice cuál (un 403

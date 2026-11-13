@@ -10,12 +10,12 @@ import {
   Callout,
   Collapsible,
   EmptyState,
-  List,
-  ListItem,
+  IconButton,
   plugin,
   read,
   Row,
   Select,
+  Separator,
   set,
   shell,
   Spinner,
@@ -42,8 +42,7 @@ import {
   type Filters
 } from './filters'
 import type { SprintData, WorkItem, WorkItemType } from './protocol'
-import { intervaloMs } from './intervalo'
-import { ahoraAtom, CARGANDO, ERROR_CARGA, estadoActualizacion, haceCuanto } from './texto'
+import { ahoraAtom, CARGANDO, ERROR_CARGA, hace } from './texto'
 
 // --- Estado persistido por Orca para el plugin ---
 export const typesAtom = atom<string[]>('filter.types', DEFAULT_TYPES, { persist: 'plugin' })
@@ -62,6 +61,9 @@ type Status = 'loading' | 'ready' | 'no_token' | 'token_invalid' | 'error'
 const statusAtom = atom<Status>('loading')
 const errorAtom = atom<string>('')
 const dataAtom = atom<SprintData | null>(null)
+
+/** Cuándo se trajo el sprint por última vez (para el reloj del panel). */
+export const ultimaActualizacion = (): number | null => read(dataAtom)?.fetchedAt ?? null
 
 const CURRENT = '__current__'
 const TIMEOUT_MS = 60_000
@@ -114,43 +116,30 @@ function chooseIteration(value: string): void {
   void load()
 }
 
-/** Abre el work item en el navegador; el press del ListItem cuenta como clic real para Orca. */
+/** Abre el work item en el navegador; el press del botón cuenta como clic real para Orca. */
 function openItem(item: WorkItem): void {
   shell.openExternal(item.url).catch(() => {
     // La persona canceló o Orca estaba oculto: no hay nada que hacer.
   })
 }
 
+/** Si se está pidiendo el sprint. */
+export const cargando = (): boolean => read(statusAtom) === 'loading'
+
 /**
- * Con el panel abierto, el sprint se vuelve a pedir cada tanto según el ajuste "Actualizar cada" (el
- * mismo que usan los PR en el worker). Un cambio en los ajustes reprograma y vuelve a pedir, por si
- * cambió el proyecto.
+ * Pide el sprint al abrir el panel, y otra vez si cambian los ajustes (por si cambió el proyecto).
+ * La actualización periódica la programa el panel (src/panel.tsx), junto con la de los PR.
  */
 export function setup(_ctx: PanelContext): () => void {
-  let timer: ReturnType<typeof setInterval> | undefined
-  let activo = true
-  const tick = () => {
-    // Sin token no hay nada que pedir; si está cargando, no se pisa el pedido en vuelo.
-    const status = read(statusAtom)
-    if (status !== 'no_token' && status !== 'token_invalid' && status !== 'loading') void load()
-  }
-  const programar = async () => {
-    const ms = intervaloMs(await settings.get('intervalo').catch(() => undefined))
-    if (!activo) return
-    if (timer) clearInterval(timer)
-    timer = setInterval(tick, ms)
-  }
   void load()
-  void programar()
-  const cambios = settings.onDidChange(() => {
-    void programar()
-    void load()
-  })
-  return () => {
-    activo = false
-    if (timer) clearInterval(timer)
-    cambios.dispose()
-  }
+  const cambios = settings.onDidChange(() => void load())
+  return () => cambios.dispose()
+}
+
+/** Para la actualización periódica: no se pisa un pedido en vuelo ni se pide sin token. */
+export function loadSiCorresponde(): Promise<void> {
+  const status = read(statusAtom)
+  return status === 'no_token' || status === 'token_invalid' || status === 'loading' ? Promise.resolve() : load()
 }
 
 // --- Vista ---
@@ -174,7 +163,7 @@ export function filtersSummary(filters: Filters): string {
   const types = ALL_TYPES.filter((t) => filters.types.includes(t))
   const assignments = ALL_ASSIGNMENTS.filter((a) => filters.assignments.includes(a)).map((a) => ASSIGNMENT_LABELS[a])
   return [
-    types.length === ALL_TYPES.length ? 'Todos los tipos' : types.length ? types.join(', ') : 'Ningún tipo',
+    types.length ? types.map((t) => TYPE_EMOJI[t]).join('') : 'Ningún tipo',
     assignments.length ? assignments.join(' + ') : 'Nadie',
     filters.states.length === 0 ? 'Todos los estados' : filters.states.join(', ')
   ].join(' · ')
@@ -194,70 +183,74 @@ function FiltersSection({ data }: { data: SprintData }) {
       label: it.timeFrame === 'current' ? `${it.name} · actual` : it.name
     }))
   ]
+  const open = read(filtersOpenAtom)
   return (
-    <Collapsible
-      title="Filtros"
-      description={filtersSummary(filters)}
-      open={read(filtersOpenAtom)}
-      onChange={(open) => set(filtersOpenAtom, open)}
-    >
-      <Stack gap="sm">
-        <Row gap="xs" wrap align="center">
-          <Text size="xs" muted>
-            Tipo
-          </Text>
-          {ALL_TYPES.map((type: WorkItemType) => (
-            <Chip
-              key={type}
-              label={type}
-              active={filters.types.includes(type)}
-              onPress={() => update(typesAtom, (v) => toggle(v, type))}
-            />
-          ))}
-        </Row>
-        <Row gap="xs" wrap align="center">
-          <Text size="xs" muted>
-            Asignado
-          </Text>
-          {ALL_ASSIGNMENTS.map((a: Assignment) => (
-            <Chip
-              key={a}
-              label={`${ASSIGNMENT_LABELS[a]} (${counts[a]})`}
-              active={filters.assignments.includes(a)}
-              onPress={() => update(assignmentsAtom, (v) => toggle(v, a))}
-            />
-          ))}
-        </Row>
-        <Row gap="xs" wrap align="center">
-          <Text size="xs" muted>
-            Estado
-          </Text>
-          <Chip label="Todos" active={filters.states.length === 0} onPress={() => set(statesAtom, [])} />
-          {states.map((state) => (
-            <Chip
-              key={state}
-              label={`${state} (${perState[state] ?? 0})`}
-              active={filters.states.includes(state)}
-              onPress={() => update(statesAtom, (v) => toggle(v, state))}
-            />
-          ))}
-        </Row>
-        <Select
-          label="Sprint"
-          value={iteration !== null && data.iterations.some((it) => it.id === iteration) ? iteration : CURRENT}
-          options={sprintOptions}
-          onChange={chooseIteration}
-        />
-        {data.teams.length > 1 ? (
+    <Stack gap="none">
+      <Collapsible title="Filtros" open={open} onChange={(o) => set(filtersOpenAtom, o)}>
+        <Stack gap="sm">
+          <Row gap="xs" wrap align="center">
+            <Text size="xs" muted>
+              Tipo
+            </Text>
+            {ALL_TYPES.map((type: WorkItemType) => (
+              <Chip
+                key={type}
+                label={type}
+                active={filters.types.includes(type)}
+                onPress={() => update(typesAtom, (v) => toggle(v, type))}
+              />
+            ))}
+          </Row>
+          <Row gap="xs" wrap align="center">
+            <Text size="xs" muted>
+              Asignado
+            </Text>
+            {ALL_ASSIGNMENTS.map((a: Assignment) => (
+              <Chip
+                key={a}
+                label={`${ASSIGNMENT_LABELS[a]} (${counts[a]})`}
+                active={filters.assignments.includes(a)}
+                onPress={() => update(assignmentsAtom, (v) => toggle(v, a))}
+              />
+            ))}
+          </Row>
+          <Row gap="xs" wrap align="center">
+            <Text size="xs" muted>
+              Estado
+            </Text>
+            <Chip label="Todos" active={filters.states.length === 0} onPress={() => set(statesAtom, [])} />
+            {states.map((state) => (
+              <Chip
+                key={state}
+                label={`${state} (${perState[state] ?? 0})`}
+                active={filters.states.includes(state)}
+                onPress={() => update(statesAtom, (v) => toggle(v, state))}
+              />
+            ))}
+          </Row>
           <Select
-            label="Equipo"
-            value={data.teamId}
-            options={data.teams.map((t) => ({ value: t.id, label: t.name }))}
-            onChange={chooseTeam}
+            label="Sprint"
+            value={iteration !== null && data.iterations.some((it) => it.id === iteration) ? iteration : CURRENT}
+            options={sprintOptions}
+            onChange={chooseIteration}
           />
-        ) : null}
-      </Stack>
-    </Collapsible>
+          {data.teams.length > 1 ? (
+            <Select
+              label="Equipo"
+              value={data.teamId}
+              options={data.teams.map((t) => ({ value: t.id, label: t.name }))}
+              onChange={chooseTeam}
+            />
+          ) : null}
+        </Stack>
+      </Collapsible>
+      {/* El resumen va aparte y no en `description`, para que un resumen largo salte de línea en vez de cortarse. */}
+      {open ? null : (
+        <Text size="xs" muted>
+          {filtersSummary(filters)}
+        </Text>
+      )}
+    </Stack>
   )
 }
 
@@ -267,10 +260,13 @@ export const itemDetail = (item: WorkItem, ahora: number = Date.now()): string =
     `#${item.id}`,
     item.state,
     item.assignedTo?.name ?? 'Sin asignar',
-    item.modificado !== null && item.modificado !== undefined ? haceCuanto(item.modificado, ahora) : null
+    item.modificado !== null && item.modificado !== undefined ? hace(item.modificado, ahora) : null
   ]
     .filter(Boolean)
     .join(' · ')
+
+/** Marca de tipo delante del título (el título es texto, así que no lleva ícono de Orca). */
+export const TYPE_EMOJI: Record<WorkItemType, string> = { 'User Story': '📖', Bug: '🐞', Spike: '🔍' }
 
 function ItemsList({ data }: { data: SprintData }) {
   if (data.iterationId === null) {
@@ -283,17 +279,31 @@ function ItemsList({ data }: { data: SprintData }) {
       {items.length === 0 ? (
         <EmptyState icon="filter" title="Nada que mostrar" description="Ningún work item coincide con los filtros." />
       ) : (
-        <List label="Work items del sprint">
-          {items.map((item) => (
-            <ListItem
-              key={String(item.id)}
-              icon={item.type === 'Bug' ? 'bug' : item.type === 'Spike' ? 'search' : 'book'}
-              title={item.title}
-              description={itemDetail(item, ahora)}
-              onPress={() => openItem(item)}
-            />
+        <Stack gap="xs">
+          {items.map((item, i) => (
+            <Stack key={String(item.id)} gap="xs">
+              {i > 0 ? <Separator /> : null}
+              <Row justify="between" align="start" gap="sm">
+                <Stack gap="none">
+                  <Text size="sm" weight="medium">
+                    {`${TYPE_EMOJI[item.type]} ${item.title}`}
+                  </Text>
+                  <Text size="xs" muted>
+                    {itemDetail(item, ahora)}
+                  </Text>
+                </Stack>
+                <IconButton
+                  icon="open-external"
+                  label={`Abrir #${item.id} en Azure DevOps`}
+                  tooltip="Abrir en Azure DevOps"
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => openItem(item)}
+                />
+              </Row>
+            </Stack>
           ))}
-        </List>
+        </Stack>
       )}
     </Stack>
   )
@@ -318,15 +328,10 @@ export function sprintSummary(): string {
   if (status === 'loading' && !data) return CARGANDO
   if (status === 'error') return ERROR_CARGA
   if (!data) return ''
-  const team = data.teams.find((t) => t.id === data.teamId)?.name ?? data.project
+  // Azure les pone " Team" a los equipos por defecto ("Psinet-core-app Team"): no aporta.
+  const team = (data.teams.find((t) => t.id === data.teamId)?.name ?? data.project).replace(/ Team$/, '')
   const shown = filterItems(data.items, currentFilters(), data.me).length
-  return [
-    team,
-    `${shown} de ${data.items.length} work items`,
-    estadoActualizacion(status === 'loading', data.fetchedAt, read(ahoraAtom))
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  return [`👥 ${team}`, `📋 ${shown}/${data.items.length}`].join(' · ')
 }
 
 export function SprintBody() {
