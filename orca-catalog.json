@@ -53,6 +53,20 @@
       "categories": ["panels"],
       "releases": [
         {
+          "version": "0.20.0",
+          "commit": "41f45f02c0668c723a2bcfb32cc68cdba10a5eac",
+          "contentHash": "32d57657c98ac9396d46d4bab464e6e04cbac020ea8ba749fcb2c9dfc3c33910",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Entorno Local",
+          "contributes": [
+            { "kind": "panels", "name": "Repos" },
+            { "kind": "commands", "name": "Entorno local: verificar servicios ahora" },
+            { "kind": "statusBarItems", "name": "Servicios …" }
+          ],
+          "capabilities": ["notifications:show", "workspace:read", "settings:own", "terminal:read", "terminal:send"]
+        },
+        {
           "version": "0.19.0",
           "commit": "444aa0cc4c36fa2138f10126f65cadf07ff0eaba",
           "contentHash": "97a62fb93e6550ff039e0dff35b215d08e6c5791a28963235aee6874b617743a",
