@@ -43,7 +43,7 @@ test('sin token pide pegarlo y al guardarlo muestra los PR', async () => {
   await panel.press({ text: 'Guardar token' })
   assert.equal(guardado, 'mi-pat')
   assert.equal(panel.find({ label: 'Personal Access Token' }), null)
-  assert.ok(panel.find({ type: 'Link', text: 'Mi PR' }))
+  assert.ok(panel.find({ type: 'Text', text: '🔀 Mi PR' }))
   assert.deepEqual(panel.errors, [])
 })
 
@@ -65,11 +65,13 @@ test('token vencido muestra el aviso y permite borrarlo', async () => {
   assert.ok(panel.find({ type: 'Callout', label: 'Conecta Azure DevOps' }))
 })
 
-test('clic en mi PR y en uno de la cola los abre en el navegador', async () => {
+test('el número de mi PR y el de uno de la cola son links que los abren en el navegador', async () => {
   const host = mockHost({ requests: { 'prs.get': () => estado({ mios: [mio] }) } })
   panel = await mount(panelModule, { host })
-  await panel.press({ type: 'Link', text: 'Mi PR' })
-  await panel.press({ type: 'Link', text: /Ana/ })
+  assert.ok(panel.find({ type: 'Text', text: /^#7 · / }))
+  assert.ok(panel.find({ type: 'Text', text: /^↳ #5 · Ana · / }))
+  await panel.press({ type: 'Link', text: '#7' })
+  await panel.press({ type: 'Link', text: '#5' })
   assert.deepEqual((host.callsOf('shell.openExternal') as { url: string }[]).map((c) => c.url), [`${URL_PR}/7`, `${URL_PR}/5`])
   assert.deepEqual(panel.refusals, [])
 })

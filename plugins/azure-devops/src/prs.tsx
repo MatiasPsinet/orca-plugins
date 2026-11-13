@@ -2,12 +2,12 @@
 // y la cola de PR de otros.
 // Los consulta el worker cada 2 minutos; el panel le pide el último estado.
 import {
-  Badge, Button, Callout, EmptyState, Link, Row, Separator, Spinner, Stack, Text,
+  Button, Callout, EmptyState, Link, Row, Separator, Spinner, Stack, Text,
   atom, plugin, read, set, shell, update,
 } from 'orca'
 import type { EstadoPrs, PrMio } from './protocol'
 import './protocol'
-import { CARGANDO, ERROR_CARGA, hace, haceCuanto } from './texto'
+import { CARGANDO, ERROR_CARGA, hace } from './texto'
 
 const estado = atom<EstadoPrs | null>(null)
 
@@ -87,47 +87,80 @@ function alternar(id: number) {
   update(desplegados, ids => (ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id]))
 }
 
+/** La tercera línea de un PR: borrador, conflictos y su lugar en la cola. */
+export function estadoPr(pr: PrMio): string {
+  return [
+    pr.borrador ? '📝 Borrador' : null,
+    pr.conflictos ? '⚠️ Conflictos' : null,
+    pr.cola.length
+      ? `⏳ ${pr.cola.length === 1 ? '1 PR antes que el tuyo' : `${pr.cola.length} PR antes que el tuyo`}`
+      : 'Primero en la cola'
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/**
+ * Un PR, con la misma forma que un work item del sprint: el título completo arriba y debajo una línea
+ * cuyo número es el link que lo abre.
+ */
 function FilaPr({ pr }: { pr: PrMio }) {
   const n = pr.pendientes.length
   const abierto = read(desplegados).includes(pr.id)
   return (
-    <Stack gap="xs">
+    <Stack gap="none" align="start">
+      <Text size="sm" weight="medium">
+        {`🔀 ${pr.titulo}`}
+      </Text>
+      <Text size="xs" muted>
+        <Link key={String(pr.id)} onPress={() => abrir(pr.url)}>
+          {`#${pr.id}`}
+        </Link>
+        {` · ${pr.repo} · ${pr.origen} → ${pr.destino} · ${hace(pr.creado)}`}
+      </Text>
       <Row gap="xs" align="center" wrap>
-        <Text size="sm" weight="semibold">#{pr.id}</Text>
-        <Text size="sm" muted>{pr.repo}</Text>
-        {pr.borrador ? <Badge tone="neutral">Borrador</Badge> : null}
-        {pr.conflictos ? <Badge tone="danger">Conflictos</Badge> : null}
-      </Row>
-      <Link onPress={() => abrir(pr.url)}>{pr.titulo}</Link>
-      <Text size="xs" muted>{pr.origen} → {pr.destino} · {hace(pr.creado)}</Text>
-      <Row gap="xs" align="center" wrap>
-        <Button size="xs" variant="ghost" tone={n ? 'warning' : 'neutral'} disabled={!n}
-          tooltip={n ? tooltipCorto(detalleComentarios(pr), abierto ? 'clic para ocultar' : 'clic para ver todo') : undefined}
-          onPress={() => alternar(pr.id)}>
-          {n ? `💬 ${n} sin resolver` : '💬 Nada sin resolver'}
-        </Button>
-        {pr.cola.length
-          ? <Text size="xs" muted>⏳ {pr.cola.length === 1 ? '1 PR antes que el tuyo' : `${pr.cola.length} PR antes que el tuyo`}</Text>
-          : <Text size="xs" muted>Primero en la cola</Text>}
+        <Text size="xs" muted>
+          {estadoPr(pr)}
+        </Text>
+        {n ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            tone="warning"
+            tooltip={tooltipCorto(detalleComentarios(pr), abierto ? 'clic para ocultar' : 'clic para ver todo')}
+            onPress={() => alternar(pr.id)}
+          >
+            {`💬 ${n} sin resolver`}
+          </Button>
+        ) : null}
       </Row>
       {abierto && n ? (
-        <Stack gap="xs">
-          {pr.pendientes.map(h => (
+        <Stack gap="xs" align="start">
+          {pr.pendientes.map((h) => (
             <Text size="xs">
-              <Text size="xs" weight="semibold">{h.autor}</Text>: {h.extracto}
-              {h.respuestas ? <Text size="xs" muted> · {h.respuestas} {h.respuestas === 1 ? 'respuesta' : 'respuestas'}</Text> : null}
+              <Text size="xs" weight="semibold">
+                {h.autor}
+              </Text>
+              : {h.extracto}
+              {h.respuestas ? (
+                <Text size="xs" muted>
+                  {' '}
+                  · {h.respuestas} {h.respuestas === 1 ? 'respuesta' : 'respuestas'}
+                </Text>
+              ) : null}
             </Text>
           ))}
           <Link onPress={() => abrir(pr.url)}>Abrir el PR para responder</Link>
         </Stack>
       ) : null}
-      {pr.cola.map(otro => (
-        <Row gap="xs" align="center">
-          <Text size="xs" muted>·</Text>
-          <Link onPress={() => abrir(otro.url)}>
-            #{otro.id} {otro.autor}, {haceCuanto(otro.creado)}
+      {pr.cola.map((otro) => (
+        <Text size="xs" muted>
+          {'↳ '}
+          <Link key={String(otro.id)} onPress={() => abrir(otro.url)}>
+            {`#${otro.id}`}
           </Link>
-        </Row>
+          {` · ${otro.autor} · ${hace(otro.creado)}`}
+        </Text>
       ))}
     </Stack>
   )
@@ -170,9 +203,9 @@ export function PrsBody() {
       {e.estado === 'ok' && e.mios.length === 0
         ? <EmptyState title="No tienes PR activos" description="Cuando subas uno aparece aquí." icon="check" />
         : (
-          <Stack gap="md">
+          <Stack gap="xs">
             {e.mios.map((pr, i) => (
-              <Stack gap="md">
+              <Stack key={String(pr.id)} gap="xs">
                 {i > 0 ? <Separator /> : null}
                 <FilaPr pr={pr} />
               </Stack>

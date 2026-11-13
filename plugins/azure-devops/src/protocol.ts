@@ -29,6 +29,8 @@ export interface WorkItem {
   url: string
   /** Última modificación en Azure (ms desde epoch); null si Azure no la trajo. */
   modificado: number | null
+  /** Desde cuándo está en el estado actual (ms desde epoch); null si Azure no lo trajo. */
+  enEstadoDesde?: number | null
 }
 
 export interface Team {

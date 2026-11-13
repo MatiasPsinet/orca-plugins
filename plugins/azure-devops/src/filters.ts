@@ -45,6 +45,41 @@ export function filterItems(items: readonly WorkItem[], filters: Filters, me: Id
   return items.filter((item) => matches(item, filters, me))
 }
 
+/** Cómo se ordena la lista de work items. */
+export type Orden = 'id' | 'modificado' | 'estado' | 'asignado' | 'titulo' | 'tipo'
+
+export const ORDEN_POR_DEFECTO: Orden = 'id'
+
+export const ORDENES: ReadonlyArray<{ value: Orden; label: string }> = [
+  { value: 'id', label: 'Número' },
+  { value: 'modificado', label: 'Última modificación' },
+  { value: 'estado', label: 'Estado' },
+  { value: 'asignado', label: 'Asignado' },
+  { value: 'titulo', label: 'Título' },
+  { value: 'tipo', label: 'Tipo' }
+]
+
+const texto = (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'base' })
+
+/**
+ * Ordena una copia de los items. Lo más reciente primero en "Última modificación" (sin fecha al
+ * final); en el resto, de la A a la Z ("Sin asignar" al final). Los empates se ordenan por número.
+ */
+export function sortItems(items: readonly WorkItem[], orden: Orden): WorkItem[] {
+  const porId = (a: WorkItem, b: WorkItem) => a.id - b.id
+  const criterio: Record<Orden, (a: WorkItem, b: WorkItem) => number> = {
+    id: () => 0,
+    modificado: (a, b) => (b.modificado ?? -Infinity) - (a.modificado ?? -Infinity) || 0,
+    estado: (a, b) => texto(a.state, b.state),
+    asignado: (a, b) =>
+      a.assignedTo && b.assignedTo ? texto(a.assignedTo.name, b.assignedTo.name) : a.assignedTo ? -1 : b.assignedTo ? 1 : 0,
+    titulo: (a, b) => texto(a.title, b.title),
+    tipo: (a, b) => texto(a.type, b.type)
+  }
+  const cmp = criterio[orden] ?? criterio.id
+  return [...items].sort((a, b) => cmp(a, b) || porId(a, b))
+}
+
 /** Prende o apaga un valor en un filtro de chips. */
 export function toggle<T extends string>(values: readonly T[], value: T): T[] {
   return values.includes(value) ? values.filter((v) => v !== value) : [...values, value]

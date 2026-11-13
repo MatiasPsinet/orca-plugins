@@ -10,7 +10,7 @@ import {
   Callout,
   Collapsible,
   EmptyState,
-  IconButton,
+  Link,
   plugin,
   read,
   Row,
@@ -35,6 +35,10 @@ import {
   DEFAULT_ASSIGNMENTS,
   DEFAULT_TYPES,
   filterItems,
+  ORDEN_POR_DEFECTO,
+  ORDENES,
+  sortItems,
+  type Orden,
   stateCounts,
   stateOptions,
   toggle,
@@ -49,6 +53,8 @@ export const typesAtom = atom<string[]>('filter.types', DEFAULT_TYPES, { persist
 export const assignmentsAtom = atom<string[]>('filter.assignments', DEFAULT_ASSIGNMENTS, { persist: 'plugin' })
 /** Estados elegidos; vacío = todos. Reemplaza a 'filter.state' (un solo estado), que se migra en setup. */
 export const statesAtom = atom<string[]>('filter.states', ALL_STATES, { persist: 'plugin' })
+/** Cómo se ordena la lista. */
+export const ordenAtom = atom<Orden>('sort.items', ORDEN_POR_DEFECTO, { persist: 'plugin' })
 /** null = equipo por defecto del proyecto. */
 export const teamAtom = atom<string | null>('select.team', null, { persist: 'plugin' })
 /** null = sprint actual (timeframe current). */
@@ -116,7 +122,7 @@ function chooseIteration(value: string): void {
   void load()
 }
 
-/** Abre el work item en el navegador; el press del botón cuenta como clic real para Orca. */
+/** Abre el work item en el navegador; el press del link cuenta como clic real para Orca. */
 function openItem(item: WorkItem): void {
   shell.openExternal(item.url).catch(() => {
     // La persona canceló o Orca estaba oculto: no hay nada que hacer.
@@ -159,14 +165,18 @@ const currentFilters = (): Filters => ({
 })
 
 /** Una línea que resume los filtros, visible con la sección plegada. */
-export function filtersSummary(filters: Filters): string {
+export function filtersSummary(filters: Filters, orden: Orden = ORDEN_POR_DEFECTO): string {
   const types = ALL_TYPES.filter((t) => filters.types.includes(t))
   const assignments = ALL_ASSIGNMENTS.filter((a) => filters.assignments.includes(a)).map((a) => ASSIGNMENT_LABELS[a])
   return [
     types.length ? types.map((t) => TYPE_EMOJI[t]).join('') : 'Ningún tipo',
     assignments.length ? assignments.join(' + ') : 'Nadie',
-    filters.states.length === 0 ? 'Todos los estados' : filters.states.join(', ')
-  ].join(' · ')
+    filters.states.length === 0 ? 'Todos los estados' : filters.states.join(', '),
+    // El orden solo aparece si no es el de siempre.
+    orden === ORDEN_POR_DEFECTO ? null : `↕ ${ORDENES.find((o) => o.value === orden)?.label ?? orden}`
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function FiltersSection({ data }: { data: SprintData }) {
@@ -229,6 +239,12 @@ function FiltersSection({ data }: { data: SprintData }) {
             ))}
           </Row>
           <Select
+            label="Ordenar por"
+            value={read(ordenAtom)}
+            options={ORDENES.map((o) => ({ value: o.value, label: o.label }))}
+            onChange={(value) => set(ordenAtom, value as Orden)}
+          />
+          <Select
             label="Sprint"
             value={iteration !== null && data.iterations.some((it) => it.id === iteration) ? iteration : CURRENT}
             options={sprintOptions}
@@ -247,7 +263,7 @@ function FiltersSection({ data }: { data: SprintData }) {
       {/* El resumen va aparte y no en `description`, para que un resumen largo salte de línea en vez de cortarse. */}
       {open ? null : (
         <Text size="xs" muted>
-          {filtersSummary(filters)}
+          {filtersSummary(filters, read(ordenAtom))}
         </Text>
       )}
     </Stack>
@@ -255,12 +271,14 @@ function FiltersSection({ data }: { data: SprintData }) {
 }
 
 /** Segunda línea de cada item: id, estado, asignado y hace cuánto se modificó en Azure. */
+/**
+ * Lo que sigue al número en la segunda línea (el número es el link que abre el item): el estado con
+ * cuánto lleva en él y el asignado.
+ */
 export const itemDetail = (item: WorkItem, ahora: number = Date.now()): string =>
   [
-    `#${item.id}`,
-    item.state,
-    item.assignedTo?.name ?? 'Sin asignar',
-    item.modificado !== null && item.modificado !== undefined ? hace(item.modificado, ahora) : null
+    item.enEstadoDesde != null ? `${item.state} (${hace(item.enEstadoDesde, ahora)})` : item.state,
+    item.assignedTo?.name ?? 'Sin asignar'
   ]
     .filter(Boolean)
     .join(' · ')
@@ -272,7 +290,7 @@ function ItemsList({ data }: { data: SprintData }) {
   if (data.iterationId === null) {
     return <EmptyState icon="calendar" title="Sin sprints" description="El equipo no tiene iteraciones configuradas." />
   }
-  const items = filterItems(data.items, currentFilters(), data.me)
+  const items = sortItems(filterItems(data.items, currentFilters(), data.me), read(ordenAtom))
   const ahora = read(ahoraAtom)
   return (
     <Stack gap="xs">
@@ -283,24 +301,18 @@ function ItemsList({ data }: { data: SprintData }) {
           {items.map((item, i) => (
             <Stack key={String(item.id)} gap="xs">
               {i > 0 ? <Separator /> : null}
-              <Row justify="between" align="start" gap="sm">
-                <Stack gap="none">
-                  <Text size="sm" weight="medium">
-                    {`${TYPE_EMOJI[item.type]} ${item.title}`}
-                  </Text>
-                  <Text size="xs" muted>
-                    {itemDetail(item, ahora)}
-                  </Text>
-                </Stack>
-                <IconButton
-                  icon="open-external"
-                  label={`Abrir #${item.id} en Azure DevOps`}
-                  tooltip="Abrir en Azure DevOps"
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => openItem(item)}
-                />
-              </Row>
+              <Stack gap="none" align="start">
+                <Text size="sm" weight="medium">
+                  {`${TYPE_EMOJI[item.type]} ${item.title}`}
+                </Text>
+                {/* El link es el número: es corto, así que nunca salta de línea (Orca centra el texto de un link largo). */}
+                <Text size="xs" muted>
+                  <Link key={String(item.id)} onPress={() => openItem(item)}>
+                    {`#${item.id}`}
+                  </Link>
+                  {` · ${itemDetail(item, ahora)}`}
+                </Text>
+              </Stack>
             </Stack>
           ))}
         </Stack>

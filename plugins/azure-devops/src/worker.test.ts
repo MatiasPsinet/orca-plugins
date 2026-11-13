@@ -44,7 +44,7 @@ function happyAzure(url: string, method: string): Route {
       body: {
         value: [
           { id: 10, fields: { 'System.Title': 'Historia', 'System.WorkItemType': 'Product Backlog Item', 'System.State': 'Active', 'System.AssignedTo': { id: 'me-id', displayName: 'Yo', uniqueName: 'yo@psinet.test' } } },
-          { id: 11, fields: { 'System.Title': 'Bug', 'System.WorkItemType': 'Bug', 'System.State': 'New', 'System.ChangedDate': '2026-11-12T10:00:00Z' } },
+          { id: 11, fields: { 'System.Title': 'Bug', 'System.WorkItemType': 'Bug', 'System.State': 'New', 'System.ChangedDate': '2026-11-12T10:00:00Z', 'Microsoft.VSTS.Common.StateChangeDate': '2026-11-10T09:00:00Z' } },
           { id: 12, fields: { 'System.Title': 'Investigar', 'System.WorkItemType': 'Spike', 'System.State': 'New' } }
         ]
       }
@@ -119,6 +119,7 @@ test('carga el sprint actual del equipo por defecto con Basic auth de usuario va
   // Orca rechaza una respuesta que no sea JSON puro (p. ej. con propiedades undefined).
   assert.deepEqual(JSON.parse(JSON.stringify(data)), data)
   assert.deepEqual(data.items.map((i) => i.modificado), [null, Date.parse('2026-11-12T10:00:00Z'), null])
+  assert.deepEqual(data.items.map((i) => i.enEstadoDesde), [null, Date.parse('2026-11-10T09:00:00Z'), null])
   assert.equal(data.teamId, 'team-b')
   assert.equal(data.iterationId, 'it-2')
   assert.deepEqual(data.teams.map((t: { name: string }) => t.name), ['Alfa', 'Beta'])

@@ -24,7 +24,7 @@ const sprintData = (over: Partial<SprintData> = {}): SprintData => ({
   ],
   iterationId: 'it-2',
   items: [
-    { id: 1, title: 'Mía', type: 'User Story', state: 'Active', assignedTo: { id: 'me-id', name: 'Yo', email: '' }, url: `${ITEM_URL}/1`, modificado: Date.now() - 3 * 86_400_000 },
+    { id: 1, title: 'Mía', type: 'User Story', state: 'Active', assignedTo: { id: 'me-id', name: 'Yo', email: '' }, url: `${ITEM_URL}/1`, modificado: Date.now() - 3 * 86_400_000, enEstadoDesde: Date.now() - 5 * 86_400_000 },
     { id: 2, title: 'Libre', type: 'Bug', state: 'New', assignedTo: null, url: `${ITEM_URL}/2`, modificado: null },
     { id: 3, title: 'Ajena', type: 'Bug', state: 'Active', assignedTo: { id: 'x', name: 'Otro', email: 'x@y' }, url: `${ITEM_URL}/3`, modificado: null }
   ],
@@ -38,9 +38,8 @@ const requestInputs = (host: ReturnType<typeof mockHost>): unknown[] =>
   (host.callsOf('plugin.request') as { input: unknown }[]).map((c) => c.input)
 
 /** Ids de los work items que muestra la lista, en orden. */
-/** Los ids de los work items visibles, en orden (de los botones ↗). */
-const shown = (p: TestPanel): string[] =>
-  p.findAll({ type: 'IconButton', label: /^Abrir #\d+ en Azure DevOps$/ }).map((b) => String(/#(\d+)/.exec(b.label ?? '')?.[1]))
+/** Los ids de los work items visibles, en orden (el número de cada uno es un link). */
+const shown = (p: TestPanel): string[] => p.findAll({ type: 'Link' }).map((l) => String(l.key))
 const openFilters = async (p: TestPanel) => {
   if (!p.find({ label: 'Sprint' })) await p.toggle(FILTERS)
 }
@@ -204,10 +203,10 @@ test('un error de Azure se muestra sin perder la tabla anterior', async () => {
   assert.deepEqual(shown(panel), ['1', '2'])
 })
 
-test('el botón de cada work item lo abre en Azure DevOps', async () => {
+test('el número de cada work item es un link que lo abre en Azure DevOps', async () => {
   const host = mockHost({ requests: { 'sprint.load': () => sprint() } })
   panel = await mount(panelModule, { host })
-  await panel.press({ type: 'IconButton', label: 'Abrir #2 en Azure DevOps' })
+  await panel.press({ type: 'Link', text: '#2' })
   assert.deepEqual((host.callsOf('shell.openExternal') as { url: string }[]).map((c) => c.url), [`${ITEM_URL}/2`])
   assert.deepEqual(panel.refusals, [])
   assert.deepEqual(panel.errors, [])
@@ -217,7 +216,7 @@ test('cada item muestra el título completo y abajo id, estado, asignado y hace 
   panel = await mount(panelModule, { host: mockHost({ requests: { 'sprint.load': () => sprint() } }) })
   assert.deepEqual(shown(panel), ['1', '2'])
   assert.ok(panel.find({ type: 'Text', text: '📖 Mía' }))
-  assert.ok(panel.find({ type: 'Text', text: '#1 · Active · Yo · 3 d' }))
+  assert.ok(panel.find({ type: 'Text', text: '#1 · Active (5 d) · Yo' }))
   assert.ok(panel.find({ type: 'Text', text: '🐞 Libre' }))
   assert.ok(panel.find({ type: 'Text', text: '#2 · New · Sin asignar' }))
 })
@@ -281,3 +280,15 @@ test('varios clics seguidos sobre el mismo filtro se aplican todos', async () =>
   assert.deepEqual(panel.persisted.plugin['filter.states'], ['Active', 'New'])
 })
 
+
+test('el orden de la lista se elige en los filtros, queda guardado y aparece en el resumen', async () => {
+  const host = mockHost({ requests: { 'sprint.load': () => sprint() } })
+  panel = await mount(panelModule, { host })
+  assert.deepEqual(shown(panel), ['1', '2'])
+  await openFilters(panel)
+  await panel.select({ label: 'Ordenar por' }, 'titulo')
+  assert.deepEqual(shown(panel), ['2', '1'])
+  assert.equal(panel.persisted.plugin['sort.items'], 'titulo')
+  await panel.toggle(FILTERS)
+  assert.ok(panel.find({ type: 'Text', text: /· ↕ Título$/ }))
+})
