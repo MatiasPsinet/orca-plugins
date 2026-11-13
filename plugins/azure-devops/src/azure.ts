@@ -363,7 +363,7 @@ function toDetalle(f: RawWorkItem['fields']): DetalleWorkItem {
     .split(';')
     .map((t) => t.trim())
     .filter(Boolean)
-  return {
+  const detalle: DetalleWorkItem = {
     creado: f['System.CreatedDate'],
     creadoPor: nombre(f['System.CreatedBy']),
     modificado: f['System.ChangedDate'],
@@ -372,4 +372,6 @@ function toDetalle(f: RawWorkItem['fields']): DetalleWorkItem {
     prioridad: f['Microsoft.VSTS.Common.Priority'],
     tags: tags.length ? tags : undefined
   }
+  // La respuesta al panel tiene que ser JSON puro: Orca rechaza propiedades con valor undefined.
+  return Object.fromEntries(Object.entries(detalle).filter(([, v]) => v !== undefined)) as DetalleWorkItem
 }

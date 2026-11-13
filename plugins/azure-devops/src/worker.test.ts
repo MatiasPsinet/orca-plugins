@@ -44,7 +44,7 @@ function happyAzure(url: string, method: string): Route {
       body: {
         value: [
           { id: 10, fields: { 'System.Title': 'Historia', 'System.WorkItemType': 'Product Backlog Item', 'System.State': 'Active', 'System.AssignedTo': { id: 'me-id', displayName: 'Yo', uniqueName: 'yo@psinet.test' } } },
-          { id: 11, fields: { 'System.Title': 'Bug', 'System.WorkItemType': 'Bug', 'System.State': 'New' } },
+          { id: 11, fields: { 'System.Title': 'Bug', 'System.WorkItemType': 'Bug', 'System.State': 'New', 'System.ChangedDate': '2026-11-12T10:00:00Z', 'System.Tags': 'a; b' } },
           { id: 12, fields: { 'System.Title': 'Investigar', 'System.WorkItemType': 'Spike', 'System.State': 'New' } }
         ]
       }
@@ -116,6 +116,8 @@ test('carga el sprint actual del equipo por defecto con Basic auth de usuario va
   fakeAzure(happyAzure)
   const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat123' } }) })
   const data = value(await worker.request('sprint.load', { teamId: null, iterationId: null }))
+  // Orca rechaza una respuesta que no sea JSON puro (p. ej. con propiedades undefined).
+  assert.deepEqual(JSON.parse(JSON.stringify(data)), data)
   assert.equal(data.teamId, 'team-b')
   assert.equal(data.iterationId, 'it-2')
   assert.deepEqual(data.teams.map((t: { name: string }) => t.name), ['Alfa', 'Beta'])
