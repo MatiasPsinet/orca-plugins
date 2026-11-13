@@ -1,4 +1,4 @@
-// Sección "Sprint" del panel (src/panel.tsx): work items (User Story y Bug) de un sprint de Azure DevOps.
+// Sección "Sprint" del panel (src/panel.tsx): work items (User Story, Bug y Spike) de un sprint de Azure DevOps.
 // Todos los filtros y selecciones son atoms con `persist: 'plugin'`: sobreviven a cerrar el panel,
 // a reiniciar Orca y a un token vencido. Los datos los trae el worker (src/worker.ts).
 //
@@ -279,7 +279,7 @@ function ItemsList({ data }: { data: SprintData }) {
           {items.map((item) => (
             <ListItem
               key={String(item.id)}
-              icon={item.type === 'Bug' ? 'bug' : 'book'}
+              icon={item.type === 'Bug' ? 'bug' : item.type === 'Spike' ? 'search' : 'book'}
               title={item.title}
               description={itemDetail(item)}
               onPress={() => openItem(item)}

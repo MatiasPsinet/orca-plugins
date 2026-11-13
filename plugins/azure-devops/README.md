@@ -45,7 +45,7 @@ En **Settings → Plugins → Azure DevOps** se eligen:
 
 **Filtros.** La sección "Filtros" está plegada por defecto y muestra un resumen en una línea. Adentro:
 
-- **Tipo:** User Story y Bug, ambos activos por defecto. "User Story" incluye los Product Backlog
+- **Tipo:** User Story, Bug y Spike, todos activos por defecto. "User Story" incluye los Product Backlog
   Item, que es como se llaman las historias en el proceso Scrum del proyecto.
 - **Asignación:** Mías, Sin asignar y Otros, con su cantidad entre paréntesis; por defecto Mías + Sin
   asignar. "Mías" sale de la identidad del token.

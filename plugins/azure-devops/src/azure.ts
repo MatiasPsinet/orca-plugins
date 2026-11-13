@@ -12,7 +12,7 @@ const BATCH = 200
  * las historias son 'Product Backlog Item'; 'User Story' es el nombre en el proceso Agile.
  */
 const STORY_TYPES = ['Product Backlog Item', 'User Story']
-const QUERY_TYPES = [...STORY_TYPES, 'Bug'].map((t) => `'${t}'`).join(', ')
+const QUERY_TYPES = [...STORY_TYPES, 'Bug', 'Spike'].map((t) => `'${t}'`).join(', ')
 
 export interface Proyecto {
   /** https://dev.azure.com/<org> */
@@ -285,7 +285,7 @@ function safeMessage(body: string): string {
 }
 
 const toType = (azureType: string | undefined): WorkItemType =>
-  STORY_TYPES.includes(azureType ?? '') ? 'User Story' : 'Bug'
+  STORY_TYPES.includes(azureType ?? '') ? 'User Story' : azureType === 'Spike' ? 'Spike' : 'Bug'
 
 function toWorkItem(raw: RawWorkItem, proyecto: Proyecto): WorkItem {
   const f = raw.fields

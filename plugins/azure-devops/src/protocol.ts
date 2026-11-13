@@ -11,7 +11,7 @@ export type Result<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; m
 
 // --- Sprint ---
 
-export type WorkItemType = 'User Story' | 'Bug'
+export type WorkItemType = 'User Story' | 'Bug' | 'Spike'
 
 export interface Identity {
   id: string
