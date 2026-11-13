@@ -68,7 +68,7 @@ Con Repos plegado, la línea de resumen dice en qué rama está cada repo, nombr
 
 Con **Traer todo** lo hace con todos los atrasados, uno a la vez. Un repo sin servicio se actualiza con el pull solamente.
 
-Los trabajos largos siguen aunque cierres el panel; al volver a abrirlo se ve en qué van o cómo terminaron. Las secciones se pueden plegar a una línea con su resumen.
+Los trabajos largos siguen aunque cierres el panel; al volver a abrirlo se ve en qué van o cómo terminaron. Las secciones se pueden plegar a una línea con su resumen, y cada una se ordena a gusto con **Ordenar**: aparecen ↑ ↓ en cada fila hasta presionar **Listo**, y el orden queda guardado. Los repos que elijas después aparecen al final.
 
 El estado de los repos lo calcula `scripts/sync-repos.ps1` y lo guarda en la subcarpeta `Sync` de tu carpeta raíz. El plugin lo vuelve a correr solo cuando el último estado tiene más de una hora (lo revisa al abrir Orca y cada 5 minutos), así el panel muestra lo que llegó a `origin/dev` sin presionar Actualizar. El script no cambia nada en los repos; también se puede correr a mano:
 

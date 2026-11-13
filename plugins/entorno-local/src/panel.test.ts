@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import {
-  ajusteDesdeBorrador, etiquetaRama, paraTraer, pasosMigrar, resumenRamas, resumenRepos, resumenServicios, textoTrabajo, tooltipCorto,
+  ajusteDesdeBorrador, etiquetaRama, mover, ordenar, paraTraer, pasosMigrar, resumenRamas, resumenRepos, resumenServicios, textoTrabajo, tooltipCorto,
 } from './panel'
 
 test('selector de rama marca la actual y las que tienen cambios guardados', () => {
@@ -117,4 +117,18 @@ test('el tooltip queda en pocas líneas cortas y avisa que hay más', () => {
   assert.equal(ancho[0].length, 64)
   assert.ok(ancho[0].endsWith('…'))
   assert.equal(ancho[1], '(clic para ver todo)')
+})
+
+test('el orden elegido manda y lo que no está en él va al final como llegó', () => {
+  const nombres = ['CRM', 'Users', 'Front', 'RRHH']
+  assert.deepEqual(ordenar(nombres, n => n, ['Front', 'CRM']), ['Front', 'CRM', 'Users', 'RRHH'])
+  assert.deepEqual(ordenar(nombres, n => n, []), nombres)
+})
+
+test('mover sube y baja un lugar sin salirse de la lista', () => {
+  const claves = ['A', 'B', 'C']
+  assert.deepEqual(mover(claves, 'B', -1), ['B', 'A', 'C'])
+  assert.deepEqual(mover(claves, 'B', 1), ['A', 'C', 'B'])
+  assert.deepEqual(mover(claves, 'A', -1), claves)
+  assert.deepEqual(mover(claves, 'C', 1), claves)
 })
