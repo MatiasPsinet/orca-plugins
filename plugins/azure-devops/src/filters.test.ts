@@ -6,6 +6,7 @@ import {
   DEFAULT_ASSIGNMENTS,
   DEFAULT_TYPES,
   filterItems,
+  sortItems,
   stateCounts,
   stateOptions,
   toggle
@@ -82,4 +83,23 @@ test('cuenta por chip respetando tipo y estado', () => {
     unassigned: 1,
     others: 1
   })
+})
+
+test('ordenar: por número, más reciente primero, de la A a la Z y "Sin asignar" al final', () => {
+  const base = { type: 'User Story' as const, url: '' }
+  const ana = { id: 'a', name: 'Ana', email: '' }
+  const beto = { id: 'b', name: 'beto', email: '' }
+  const items = [
+    { ...base, id: 3, title: 'Zeta', state: 'New', assignedTo: null, modificado: 300 },
+    { ...base, id: 1, title: 'alfa', state: 'Active', assignedTo: beto, modificado: null },
+    { ...base, id: 2, title: 'Beta', state: 'Active', assignedTo: ana, modificado: 500, type: 'Bug' as const }
+  ]
+  const ids = (orden: Parameters<typeof sortItems>[1]) => sortItems(items, orden).map((i) => i.id)
+  assert.deepEqual(ids('id'), [1, 2, 3])
+  assert.deepEqual(ids('modificado'), [2, 3, 1])
+  assert.deepEqual(ids('titulo'), [1, 2, 3])
+  assert.deepEqual(ids('estado'), [1, 2, 3])
+  assert.deepEqual(ids('asignado'), [2, 1, 3])
+  assert.deepEqual(ids('tipo'), [2, 1, 3])
+  assert.deepEqual(items.map((i) => i.id), [3, 1, 2], 'no cambia el arreglo original')
 })

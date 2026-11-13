@@ -281,3 +281,15 @@ test('varios clics seguidos sobre el mismo filtro se aplican todos', async () =>
   assert.deepEqual(panel.persisted.plugin['filter.states'], ['Active', 'New'])
 })
 
+
+test('el orden de la lista se elige en los filtros, queda guardado y aparece en el resumen', async () => {
+  const host = mockHost({ requests: { 'sprint.load': () => sprint() } })
+  panel = await mount(panelModule, { host })
+  assert.deepEqual(shown(panel), ['1', '2'])
+  await openFilters(panel)
+  await panel.select({ label: 'Ordenar por' }, 'titulo')
+  assert.deepEqual(shown(panel), ['2', '1'])
+  assert.equal(panel.persisted.plugin['sort.items'], 'titulo')
+  await panel.toggle(FILTERS)
+  assert.ok(panel.find({ type: 'Text', text: /· ↕ Título$/ }))
+})

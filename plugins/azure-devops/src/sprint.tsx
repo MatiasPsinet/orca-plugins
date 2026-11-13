@@ -35,6 +35,10 @@ import {
   DEFAULT_ASSIGNMENTS,
   DEFAULT_TYPES,
   filterItems,
+  ORDEN_POR_DEFECTO,
+  ORDENES,
+  sortItems,
+  type Orden,
   stateCounts,
   stateOptions,
   toggle,
@@ -49,6 +53,8 @@ export const typesAtom = atom<string[]>('filter.types', DEFAULT_TYPES, { persist
 export const assignmentsAtom = atom<string[]>('filter.assignments', DEFAULT_ASSIGNMENTS, { persist: 'plugin' })
 /** Estados elegidos; vacío = todos. Reemplaza a 'filter.state' (un solo estado), que se migra en setup. */
 export const statesAtom = atom<string[]>('filter.states', ALL_STATES, { persist: 'plugin' })
+/** Cómo se ordena la lista. */
+export const ordenAtom = atom<Orden>('sort.items', ORDEN_POR_DEFECTO, { persist: 'plugin' })
 /** null = equipo por defecto del proyecto. */
 export const teamAtom = atom<string | null>('select.team', null, { persist: 'plugin' })
 /** null = sprint actual (timeframe current). */
@@ -159,14 +165,18 @@ const currentFilters = (): Filters => ({
 })
 
 /** Una línea que resume los filtros, visible con la sección plegada. */
-export function filtersSummary(filters: Filters): string {
+export function filtersSummary(filters: Filters, orden: Orden = ORDEN_POR_DEFECTO): string {
   const types = ALL_TYPES.filter((t) => filters.types.includes(t))
   const assignments = ALL_ASSIGNMENTS.filter((a) => filters.assignments.includes(a)).map((a) => ASSIGNMENT_LABELS[a])
   return [
     types.length ? types.map((t) => TYPE_EMOJI[t]).join('') : 'Ningún tipo',
     assignments.length ? assignments.join(' + ') : 'Nadie',
-    filters.states.length === 0 ? 'Todos los estados' : filters.states.join(', ')
-  ].join(' · ')
+    filters.states.length === 0 ? 'Todos los estados' : filters.states.join(', '),
+    // El orden solo aparece si no es el de siempre.
+    orden === ORDEN_POR_DEFECTO ? null : `↕ ${ORDENES.find((o) => o.value === orden)?.label ?? orden}`
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 function FiltersSection({ data }: { data: SprintData }) {
@@ -229,6 +239,12 @@ function FiltersSection({ data }: { data: SprintData }) {
             ))}
           </Row>
           <Select
+            label="Ordenar por"
+            value={read(ordenAtom)}
+            options={ORDENES.map((o) => ({ value: o.value, label: o.label }))}
+            onChange={(value) => set(ordenAtom, value as Orden)}
+          />
+          <Select
             label="Sprint"
             value={iteration !== null && data.iterations.some((it) => it.id === iteration) ? iteration : CURRENT}
             options={sprintOptions}
@@ -247,7 +263,7 @@ function FiltersSection({ data }: { data: SprintData }) {
       {/* El resumen va aparte y no en `description`, para que un resumen largo salte de línea en vez de cortarse. */}
       {open ? null : (
         <Text size="xs" muted>
-          {filtersSummary(filters)}
+          {filtersSummary(filters, read(ordenAtom))}
         </Text>
       )}
     </Stack>
@@ -272,7 +288,7 @@ function ItemsList({ data }: { data: SprintData }) {
   if (data.iterationId === null) {
     return <EmptyState icon="calendar" title="Sin sprints" description="El equipo no tiene iteraciones configuradas." />
   }
-  const items = filterItems(data.items, currentFilters(), data.me)
+  const items = sortItems(filterItems(data.items, currentFilters(), data.me), read(ordenAtom))
   const ahora = read(ahoraAtom)
   return (
     <Stack gap="xs">

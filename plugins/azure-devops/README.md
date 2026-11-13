@@ -54,6 +54,9 @@ botón ↗ a la derecha lo abre en Azure DevOps.
 - **Asignación:** Mías, Sin asignar y Otros, con su cantidad entre paréntesis; por defecto Mías + Sin
   asignar. "Mías" sale de la identidad del token.
 - **Estado:** selección múltiple con la cantidad de cada uno (`Testing (4)`) y "Todos" (por defecto).
+- **Ordenar por:** número (por defecto), última modificación (lo más reciente primero), estado,
+  asignado ("Sin asignar" al final), título o tipo. Si no es por número, el resumen lo muestra
+  (`↕ Última modificación`).
 - **Sprint:** por defecto sigue el sprint actual; si eliges otro, queda fijo hasta que vuelvas a
   "Seguir el sprint actual".
 - **Equipo:** si el proyecto tiene más de uno. Al cambiarlo se vuelve al sprint actual.
