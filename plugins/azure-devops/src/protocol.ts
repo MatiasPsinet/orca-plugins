@@ -11,7 +11,7 @@ export type Result<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; m
 
 // --- Sprint ---
 
-export type WorkItemType = 'User Story' | 'Bug'
+export type WorkItemType = 'User Story' | 'Bug' | 'Spike'
 
 export interface Identity {
   id: string
@@ -27,6 +27,8 @@ export interface WorkItem {
   assignedTo: Identity | null
   /** Página del work item en Azure DevOps. */
   url: string
+  /** Última modificación en Azure (ms desde epoch); null si Azure no la trajo. */
+  modificado: number | null
 }
 
 export interface Team {

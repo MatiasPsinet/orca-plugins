@@ -38,13 +38,14 @@ function happyAzure(url: string, method: string): Route {
   if (url.includes('/teams?')) return { body: { value: [{ id: 'team-b', name: 'Beta' }, { id: 'team-a', name: 'Alfa' }] } }
   if (url.includes('/_apis/projects/')) return { body: { defaultTeam: { id: 'team-b' } } }
   if (url.includes('/teamsettings/iterations')) return { body: iterations }
-  if (url.includes('/wit/wiql') && method === 'POST') return { body: { workItems: [{ id: 10 }, { id: 11 }] } }
+  if (url.includes('/wit/wiql') && method === 'POST') return { body: { workItems: [{ id: 10 }, { id: 11 }, { id: 12 }] } }
   if (url.includes('/wit/workitemsbatch'))
     return {
       body: {
         value: [
           { id: 10, fields: { 'System.Title': 'Historia', 'System.WorkItemType': 'Product Backlog Item', 'System.State': 'Active', 'System.AssignedTo': { id: 'me-id', displayName: 'Yo', uniqueName: 'yo@psinet.test' } } },
-          { id: 11, fields: { 'System.Title': 'Bug', 'System.WorkItemType': 'Bug', 'System.State': 'New' } }
+          { id: 11, fields: { 'System.Title': 'Bug', 'System.WorkItemType': 'Bug', 'System.State': 'New', 'System.ChangedDate': '2026-11-12T10:00:00Z' } },
+          { id: 12, fields: { 'System.Title': 'Investigar', 'System.WorkItemType': 'Spike', 'System.State': 'New' } }
         ]
       }
     }
@@ -115,6 +116,9 @@ test('carga el sprint actual del equipo por defecto con Basic auth de usuario va
   fakeAzure(happyAzure)
   const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat123' } }) })
   const data = value(await worker.request('sprint.load', { teamId: null, iterationId: null }))
+  // Orca rechaza una respuesta que no sea JSON puro (p. ej. con propiedades undefined).
+  assert.deepEqual(JSON.parse(JSON.stringify(data)), data)
+  assert.deepEqual(data.items.map((i) => i.modificado), [null, Date.parse('2026-11-12T10:00:00Z'), null])
   assert.equal(data.teamId, 'team-b')
   assert.equal(data.iterationId, 'it-2')
   assert.deepEqual(data.teams.map((t: { name: string }) => t.name), ['Alfa', 'Beta'])
@@ -124,14 +128,15 @@ test('carga el sprint actual del equipo por defecto con Basic auth de usuario va
     data.items.map((i) => [i.id, i.type, i.assignedTo === null, i.url]),
     [
       [10, 'User Story', false, 'https://dev.azure.com/psinet-ti/Psinet-core-app/_workitems/edit/10'],
-      [11, 'Bug', true, 'https://dev.azure.com/psinet-ti/Psinet-core-app/_workitems/edit/11']
+      [11, 'Bug', true, 'https://dev.azure.com/psinet-ti/Psinet-core-app/_workitems/edit/11'],
+      [12, 'Spike', true, 'https://dev.azure.com/psinet-ti/Psinet-core-app/_workitems/edit/12']
     ]
   )
   assert.ok(calls.every((c) => c.auth === `Basic ${btoa(':pat123')}`))
   assert.ok(calls.every((c) => c.url.startsWith('https://dev.azure.com/psinet-ti/')))
   const wiql = calls.find((c) => c.url.includes('/wit/wiql'))
   assert.match(wiql?.body.query, /\[System\.IterationPath\] = 'Psinet-core-app\\Sprint 2'/)
-  assert.match(wiql?.body.query, /IN \('Product Backlog Item', 'User Story', 'Bug'\)/)
+  assert.match(wiql?.body.query, /IN \('Product Backlog Item', 'User Story', 'Bug', 'Spike'\)/)
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })

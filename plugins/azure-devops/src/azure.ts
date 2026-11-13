@@ -4,7 +4,7 @@ import type { ErrorCode, Identity, Iteration, Result, SprintData, SprintQuery, T
 
 export const PROYECTO_POR_DEFECTO = 'https://dev.azure.com/psinet-ti/Psinet-core-app'
 const API = 'api-version=7.0'
-const FIELDS = ['System.Id', 'System.Title', 'System.WorkItemType', 'System.State', 'System.AssignedTo']
+const FIELDS = ['System.Id', 'System.Title', 'System.WorkItemType', 'System.State', 'System.AssignedTo', 'System.ChangedDate']
 const BATCH = 200
 
 /**
@@ -12,7 +12,7 @@ const BATCH = 200
  * las historias son 'Product Backlog Item'; 'User Story' es el nombre en el proceso Agile.
  */
 const STORY_TYPES = ['Product Backlog Item', 'User Story']
-const QUERY_TYPES = [...STORY_TYPES, 'Bug'].map((t) => `'${t}'`).join(', ')
+const QUERY_TYPES = [...STORY_TYPES, 'Bug', 'Spike'].map((t) => `'${t}'`).join(', ')
 
 export interface Proyecto {
   /** https://dev.azure.com/<org> */
@@ -285,7 +285,13 @@ function safeMessage(body: string): string {
 }
 
 const toType = (azureType: string | undefined): WorkItemType =>
-  STORY_TYPES.includes(azureType ?? '') ? 'User Story' : 'Bug'
+  STORY_TYPES.includes(azureType ?? '') ? 'User Story' : azureType === 'Spike' ? 'Spike' : 'Bug'
+
+/** Una fecha ISO de Azure en ms; null si falta o no se entiende (la respuesta al panel tiene que ser JSON). */
+function aMs(fecha: string | undefined): number | null {
+  const ms = fecha ? Date.parse(fecha) : NaN
+  return Number.isNaN(ms) ? null : ms
+}
 
 function toWorkItem(raw: RawWorkItem, proyecto: Proyecto): WorkItem {
   const f = raw.fields
@@ -298,7 +304,8 @@ function toWorkItem(raw: RawWorkItem, proyecto: Proyecto): WorkItem {
     assignedTo: who
       ? { id: who.id ?? '', name: who.displayName ?? who.uniqueName ?? '', email: who.uniqueName ?? '' }
       : null,
-    url: workItemUrl(proyecto, raw.id)
+    url: workItemUrl(proyecto, raw.id),
+    modificado: aMs(f['System.ChangedDate'])
   }
 }
 
@@ -325,5 +332,6 @@ interface RawWorkItem {
     'System.WorkItemType'?: string
     'System.State'?: string
     'System.AssignedTo'?: { id?: string; displayName?: string; uniqueName?: string }
+    'System.ChangedDate'?: string
   }
 }

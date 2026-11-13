@@ -3,10 +3,10 @@ import type { Identity, WorkItem, WorkItemType } from './protocol'
 
 export type Assignment = 'mine' | 'unassigned' | 'others'
 
-export const ALL_TYPES: readonly WorkItemType[] = ['User Story', 'Bug']
+export const ALL_TYPES: readonly WorkItemType[] = ['User Story', 'Bug', 'Spike']
 export const ALL_ASSIGNMENTS: readonly Assignment[] = ['mine', 'unassigned', 'others']
 
-export const DEFAULT_TYPES: WorkItemType[] = ['User Story', 'Bug']
+export const DEFAULT_TYPES: WorkItemType[] = ['User Story', 'Bug', 'Spike']
 export const DEFAULT_ASSIGNMENTS: Assignment[] = ['mine', 'unassigned']
 /** Filtro de estado vacío = "Todos". */
 export const ALL_STATES: string[] = []
