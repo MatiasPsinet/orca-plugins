@@ -8,8 +8,10 @@ import {
   atom,
   Button,
   Callout,
+  Card,
   Collapsible,
   EmptyState,
+  IconButton,
   List,
   ListItem,
   plugin,
@@ -43,7 +45,7 @@ import {
 } from './filters'
 import type { SprintData, WorkItem, WorkItemType } from './protocol'
 import { intervaloMs } from './intervalo'
-import { ahoraAtom, CARGANDO, ERROR_CARGA, estadoActualizacion } from './texto'
+import { ahoraAtom, CARGANDO, ERROR_CARGA, estadoActualizacion, haceCuanto } from './texto'
 
 // --- Estado persistido por Orca para el plugin ---
 export const typesAtom = atom<string[]>('filter.types', DEFAULT_TYPES, { persist: 'plugin' })
@@ -56,6 +58,8 @@ export const teamAtom = atom<string | null>('select.team', null, { persist: 'plu
 export const iterationAtom = atom<string | null>('select.iteration', null, { persist: 'plugin' })
 /** Sección de filtros desplegada o plegada (plegada por defecto: ocupa una línea). */
 export const filtersOpenAtom = atom<boolean>('ui.filtersOpen', false, { persist: 'plugin' })
+/** El work item expandido en la lista (uno a la vez); no se guarda entre aperturas. */
+export const expandedAtom = atom<number | null>('ui.expandedItem', null)
 
 // --- Estado de esta apertura del panel ---
 type Status = 'loading' | 'ready' | 'no_token' | 'token_invalid' | 'error'
@@ -114,7 +118,7 @@ function chooseIteration(value: string): void {
   void load()
 }
 
-/** Abre el work item en el navegador; el press del ListItem cuenta como clic real para Orca. */
+/** Abre el work item en el navegador; el press del botón cuenta como clic real para Orca. */
 function openItem(item: WorkItem): void {
   shell.openExternal(item.url).catch(() => {
     // La persona canceló o Orca estaba oculto: no hay nada que hacer.
@@ -265,28 +269,89 @@ function FiltersSection({ data }: { data: SprintData }) {
 export const itemDetail = (item: WorkItem): string =>
   `#${item.id} · ${item.state} · ${item.assignedTo?.name ?? 'Sin asignar'}`
 
+const iconOf = (item: WorkItem) => (item.type === 'Bug' ? 'bug' : item.type === 'Spike' ? 'search' : 'book')
+
+/** "hace 3 días por Ana Pérez"; null si Azure no trajo la fecha. */
+function cuandoYQuien(fecha: string | undefined, quien: string | undefined, ahora: number): string | null {
+  const at = fecha ? Date.parse(fecha) : NaN
+  if (Number.isNaN(at)) return null
+  return quien ? `${haceCuanto(at, ahora)} por ${quien}` : haceCuanto(at, ahora)
+}
+
+/** Las líneas del detalle de una card expandida (solo las que tienen dato). */
+export function detalleLineas(item: WorkItem, ahora: number): string[] {
+  const d = item.detalle ?? {}
+  const enEstado = cuandoYQuien(d.enEstadoDesde, undefined, ahora)
+  const lineas: Array<string | null> = [
+    `${item.type} #${item.id} · ${item.assignedTo?.name ?? 'Sin asignar'}`,
+    enEstado ? `${item.state} desde ${enEstado}` : `Estado: ${item.state}`,
+    ((x) => (x ? `Última actualización ${x}` : null))(cuandoYQuien(d.modificado, d.modificadoPor, ahora)),
+    ((x) => (x ? `Creado ${x}` : null))(cuandoYQuien(d.creado, d.creadoPor, ahora)),
+    d.prioridad !== undefined ? `Prioridad ${d.prioridad}` : null,
+    d.tags?.length ? `Etiquetas: ${d.tags.join(', ')}` : null
+  ]
+  return lineas.filter((l): l is string => l !== null)
+}
+
+/**
+ * La card expandida: el título completo y el detalle. Tocarla la vuelve a plegar; abrir en Azure
+ * DevOps es un botón aparte debajo, porque un ListItem que se toca no puede tener controles adentro.
+ */
+function ItemExpandido({ item }: { item: WorkItem }) {
+  const ahora = read(ahoraAtom)
+  return (
+    <Card>
+      <Stack gap="xs">
+        <Row justify="between" align="start">
+          <Text weight="semibold">{item.title}</Text>
+          <IconButton icon="collapse" label="Plegar" size="sm" variant="ghost" onPress={() => set(expandedAtom, null)} />
+        </Row>
+        {detalleLineas(item, ahora).map((linea) => (
+          <Text key={linea} size="xs" muted>
+            {linea}
+          </Text>
+        ))}
+        <Row>
+          <Button size="sm" variant="outline" icon="open-external" onPress={() => openItem(item)}>
+            Abrir en Azure DevOps
+          </Button>
+        </Row>
+      </Stack>
+    </Card>
+  )
+}
+
 function ItemsList({ data }: { data: SprintData }) {
   if (data.iterationId === null) {
     return <EmptyState icon="calendar" title="Sin sprints" description="El equipo no tiene iteraciones configuradas." />
   }
   const items = filterItems(data.items, currentFilters(), data.me)
+  if (items.length === 0) {
+    return <EmptyState icon="filter" title="Nada que mostrar" description="Ningún work item coincide con los filtros." />
+  }
+  // La card expandida corta la lista en dos: lo de arriba, la card, y lo de abajo.
+  const expanded = read(expandedAtom)
+  const i = items.findIndex((it) => it.id === expanded)
+  const lista = (parte: WorkItem[], label: string) =>
+    parte.length ? (
+      <List label={label}>
+        {parte.map((item) => (
+          <ListItem
+            key={String(item.id)}
+            icon={iconOf(item)}
+            title={item.title}
+            description={itemDetail(item)}
+            onPress={() => set(expandedAtom, item.id)}
+          />
+        ))}
+      </List>
+    ) : null
+  if (i < 0) return lista(items, 'Work items del sprint')
   return (
     <Stack gap="xs">
-      {items.length === 0 ? (
-        <EmptyState icon="filter" title="Nada que mostrar" description="Ningún work item coincide con los filtros." />
-      ) : (
-        <List label="Work items del sprint">
-          {items.map((item) => (
-            <ListItem
-              key={String(item.id)}
-              icon={item.type === 'Bug' ? 'bug' : item.type === 'Spike' ? 'search' : 'book'}
-              title={item.title}
-              description={itemDetail(item)}
-              onPress={() => openItem(item)}
-            />
-          ))}
-        </List>
-      )}
+      {lista(items.slice(0, i), 'Work items del sprint')}
+      <ItemExpandido item={items[i]} />
+      {lista(items.slice(i + 1), 'Más work items del sprint')}
     </Stack>
   )
 }

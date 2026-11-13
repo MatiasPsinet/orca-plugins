@@ -1,10 +1,24 @@
 // Cliente REST mínimo de Azure DevOps y carga del sprint. Solo corre en el worker (los paneles no
 // tienen red).
-import type { ErrorCode, Identity, Iteration, Result, SprintData, SprintQuery, Team, WorkItem, WorkItemType } from './protocol'
+import type { DetalleWorkItem, ErrorCode, Identity, Iteration, Result, SprintData, SprintQuery, Team, WorkItem, WorkItemType } from './protocol'
 
 export const PROYECTO_POR_DEFECTO = 'https://dev.azure.com/psinet-ti/Psinet-core-app'
 const API = 'api-version=7.0'
-const FIELDS = ['System.Id', 'System.Title', 'System.WorkItemType', 'System.State', 'System.AssignedTo']
+const FIELDS = [
+  'System.Id',
+  'System.Title',
+  'System.WorkItemType',
+  'System.State',
+  'System.AssignedTo',
+  // Detalle de la card expandida: campos que existen en todos los procesos (Scrum, Agile, CMMI).
+  'System.CreatedDate',
+  'System.CreatedBy',
+  'System.ChangedDate',
+  'System.ChangedBy',
+  'Microsoft.VSTS.Common.StateChangeDate',
+  'Microsoft.VSTS.Common.Priority',
+  'System.Tags'
+]
 const BATCH = 200
 
 /**
@@ -298,7 +312,8 @@ function toWorkItem(raw: RawWorkItem, proyecto: Proyecto): WorkItem {
     assignedTo: who
       ? { id: who.id ?? '', name: who.displayName ?? who.uniqueName ?? '', email: who.uniqueName ?? '' }
       : null,
-    url: workItemUrl(proyecto, raw.id)
+    url: workItemUrl(proyecto, raw.id),
+    detalle: toDetalle(f)
   }
 }
 
@@ -324,6 +339,37 @@ interface RawWorkItem {
     'System.Title'?: string
     'System.WorkItemType'?: string
     'System.State'?: string
-    'System.AssignedTo'?: { id?: string; displayName?: string; uniqueName?: string }
+    'System.AssignedTo'?: RawIdentity
+    'System.CreatedDate'?: string
+    'System.CreatedBy'?: RawIdentity
+    'System.ChangedDate'?: string
+    'System.ChangedBy'?: RawIdentity
+    'Microsoft.VSTS.Common.StateChangeDate'?: string
+    'Microsoft.VSTS.Common.Priority'?: number
+    'System.Tags'?: string
+  }
+}
+
+interface RawIdentity {
+  id?: string
+  displayName?: string
+  uniqueName?: string
+}
+
+const nombre = (who: RawIdentity | undefined): string | undefined => who?.displayName ?? who?.uniqueName
+
+function toDetalle(f: RawWorkItem['fields']): DetalleWorkItem {
+  const tags = (f['System.Tags'] ?? '')
+    .split(';')
+    .map((t) => t.trim())
+    .filter(Boolean)
+  return {
+    creado: f['System.CreatedDate'],
+    creadoPor: nombre(f['System.CreatedBy']),
+    modificado: f['System.ChangedDate'],
+    modificadoPor: nombre(f['System.ChangedBy']),
+    enEstadoDesde: f['Microsoft.VSTS.Common.StateChangeDate'],
+    prioridad: f['Microsoft.VSTS.Common.Priority'],
+    tags: tags.length ? tags : undefined
   }
 }

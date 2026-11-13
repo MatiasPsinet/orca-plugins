@@ -20,7 +20,23 @@ const data: SprintData = {
   ],
   iterationId: 's24',
   items: [
-    { id: 4812, title: 'Exportar reporte de ventas a Excel', type: 'User Story', state: 'Active', assignedTo: { id: 'me', name: 'Yo', email: '' }, url: `${WI}/4812` },
+    {
+      id: 4812,
+      title: 'Exportar reporte de ventas a Excel con filtros por sucursal, vendedor y rango de fechas',
+      type: 'User Story',
+      state: 'Active',
+      assignedTo: { id: 'me', name: 'Yo', email: '' },
+      url: `${WI}/4812`,
+      detalle: {
+        creado: new Date(Date.now() - 9 * 86_400_000).toISOString(),
+        creadoPor: 'Ana Pérez',
+        modificado: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+        modificadoPor: 'Yo',
+        enEstadoDesde: new Date(Date.now() - 3 * 86_400_000).toISOString(),
+        prioridad: 2,
+        tags: ['reportes', 'ventas']
+      }
+    },
     { id: 4820, title: 'Error al guardar cliente sin RUT', type: 'Bug', state: 'New', assignedTo: null, url: `${WI}/4820` },
     { id: 4799, title: 'Filtro por fecha en historial', type: 'User Story', state: 'Resolved', assignedTo: { id: 'me', name: 'Yo', email: '' }, url: `${WI}/4799` },
     { id: 4831, title: 'Timeout en sincronización nocturna', type: 'Bug', state: 'Active', assignedTo: { id: 'ana', name: 'Ana Pérez', email: 'ana@x' }, url: `${WI}/4831` }

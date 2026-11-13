@@ -27,6 +27,19 @@ export interface WorkItem {
   assignedTo: Identity | null
   /** Página del work item en Azure DevOps. */
   url: string
+  /** Detalle que se ve al expandir la card (fechas ISO; puede faltar si Azure no lo trae). */
+  detalle?: DetalleWorkItem
+}
+
+export interface DetalleWorkItem {
+  creado?: string
+  creadoPor?: string
+  modificado?: string
+  modificadoPor?: string
+  /** Desde cuándo está en el estado actual. */
+  enEstadoDesde?: string
+  prioridad?: number
+  tags?: string[]
 }
 
 export interface Team {
