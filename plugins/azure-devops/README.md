@@ -43,8 +43,9 @@ En **Settings → Plugins → Azure DevOps** se eligen:
 ## Sección Sprint
 
 **Lista.** Cada item en dos líneas: tipo (📖 historia / 🐞 bug / 🔍 spike) y el título completo (si es
-largo, sigue en la línea de abajo), y debajo `#id · estado · asignado · hace cuánto se modificó` (`3 d`, `2 h`). El
-botón ↗ a la derecha lo abre en Azure DevOps.
+largo, sigue en la línea de abajo), y debajo `#id · estado (cuánto lleva en él) · asignado`, por ejemplo
+`#4812 · Active (4 d) · Yo`. El número
+(`#4812`) es un link que abre el item en Azure DevOps.
 
 **Filtros.** La sección "Filtros" está plegada por defecto y muestra un resumen debajo
 (`📖🐞🔍 · Mías + Sin asignar · Todos los estados`). Adentro:
@@ -69,6 +70,11 @@ actualiza solo según el ajuste "Actualizar cada", y con ⟳.
 
 ## Sección Mis PR
 
+Cada PR tiene la misma forma que un work item: `🔀 título` arriba, y debajo
+`#812 · repo · rama → destino · 3 h` (el número es el link que lo abre) y
+`📝 Borrador · ⚠️ Conflictos · ⏳ 1 PR antes que el tuyo`, con el botón `💬 3 sin resolver` si hay
+comentarios abiertos.
+
 - **Comentarios sin resolver**: cuántos hilos de comentarios de personas siguen abiertos. Al pasar el
   mouse se ve un resumen de quién comentó, y con un clic se despliegan todos bajo el PR; los votos y las
   actualizaciones automáticas no cuentan.
@@ -77,7 +83,8 @@ actualiza solo según el ajuste "Actualizar cada", y con ⟳.
   con conflictos.
 - Si el PR es borrador o ya tiene conflictos con su rama destino.
 
-Al hacer clic en un PR (o en uno de la cola) se abre en el navegador. Se actualiza junto con el sprint: al
+Al hacer clic en el número de un PR (o de uno de la cola, `↳ #805 · Ana · 1 d`) se abre en el
+navegador. Se actualiza junto con el sprint: al
 abrir el panel, según el ajuste "Actualizar cada" y con ⟳.
 
 No muestra PR de otros en repos donde no tienes uno, ni los que te toca revisar, ni los completados.

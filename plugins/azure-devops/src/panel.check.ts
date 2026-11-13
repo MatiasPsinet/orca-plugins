@@ -20,7 +20,7 @@ const data: SprintData = {
   ],
   iterationId: 's24',
   items: [
-    { id: 4812, title: 'Exportar reporte de ventas a Excel', type: 'User Story', state: 'Active', assignedTo: { id: 'me', name: 'Yo', email: '' }, url: `${WI}/4812`, modificado: Date.now() - 3 * 86_400_000 },
+    { id: 4812, title: 'Exportar reporte de ventas a Excel', type: 'User Story', state: 'Active', assignedTo: { id: 'me', name: 'Yo', email: '' }, url: `${WI}/4812`, modificado: Date.now() - 2 * 3_600_000, enEstadoDesde: Date.now() - 4 * 86_400_000 },
     { id: 4820, title: 'Error al guardar cliente sin RUT', type: 'Bug', state: 'New', assignedTo: null, url: `${WI}/4820`, modificado: Date.now() - 2 * 3_600_000 },
     { id: 4799, title: 'Filtro por fecha en historial', type: 'User Story', state: 'Resolved', assignedTo: { id: 'me', name: 'Yo', email: '' }, url: `${WI}/4799`, modificado: null },
     { id: 4831, title: 'Timeout en sincronización nocturna', type: 'Bug', state: 'Active', assignedTo: { id: 'ana', name: 'Ana Pérez', email: 'ana@x' }, url: `${WI}/4831`, modificado: null }

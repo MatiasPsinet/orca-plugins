@@ -4,7 +4,7 @@ import type { ErrorCode, Identity, Iteration, Result, SprintData, SprintQuery, T
 
 export const PROYECTO_POR_DEFECTO = 'https://dev.azure.com/psinet-ti/Psinet-core-app'
 const API = 'api-version=7.0'
-const FIELDS = ['System.Id', 'System.Title', 'System.WorkItemType', 'System.State', 'System.AssignedTo', 'System.ChangedDate']
+const FIELDS = ['System.Id', 'System.Title', 'System.WorkItemType', 'System.State', 'System.AssignedTo', 'System.ChangedDate', 'Microsoft.VSTS.Common.StateChangeDate']
 const BATCH = 200
 
 /**
@@ -305,7 +305,8 @@ function toWorkItem(raw: RawWorkItem, proyecto: Proyecto): WorkItem {
       ? { id: who.id ?? '', name: who.displayName ?? who.uniqueName ?? '', email: who.uniqueName ?? '' }
       : null,
     url: workItemUrl(proyecto, raw.id),
-    modificado: aMs(f['System.ChangedDate'])
+    modificado: aMs(f['System.ChangedDate']),
+    enEstadoDesde: aMs(f['Microsoft.VSTS.Common.StateChangeDate'])
   }
 }
 
@@ -333,5 +334,6 @@ interface RawWorkItem {
     'System.State'?: string
     'System.AssignedTo'?: { id?: string; displayName?: string; uniqueName?: string }
     'System.ChangedDate'?: string
+    'Microsoft.VSTS.Common.StateChangeDate'?: string
   }
 }

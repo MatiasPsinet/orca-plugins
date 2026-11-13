@@ -10,7 +10,7 @@ import {
   Callout,
   Collapsible,
   EmptyState,
-  IconButton,
+  Link,
   plugin,
   read,
   Row,
@@ -122,7 +122,7 @@ function chooseIteration(value: string): void {
   void load()
 }
 
-/** Abre el work item en el navegador; el press del botón cuenta como clic real para Orca. */
+/** Abre el work item en el navegador; el press del link cuenta como clic real para Orca. */
 function openItem(item: WorkItem): void {
   shell.openExternal(item.url).catch(() => {
     // La persona canceló o Orca estaba oculto: no hay nada que hacer.
@@ -271,12 +271,14 @@ function FiltersSection({ data }: { data: SprintData }) {
 }
 
 /** Segunda línea de cada item: id, estado, asignado y hace cuánto se modificó en Azure. */
+/**
+ * Lo que sigue al número en la segunda línea (el número es el link que abre el item): el estado con
+ * cuánto lleva en él y el asignado.
+ */
 export const itemDetail = (item: WorkItem, ahora: number = Date.now()): string =>
   [
-    `#${item.id}`,
-    item.state,
-    item.assignedTo?.name ?? 'Sin asignar',
-    item.modificado !== null && item.modificado !== undefined ? hace(item.modificado, ahora) : null
+    item.enEstadoDesde != null ? `${item.state} (${hace(item.enEstadoDesde, ahora)})` : item.state,
+    item.assignedTo?.name ?? 'Sin asignar'
   ]
     .filter(Boolean)
     .join(' · ')
@@ -299,24 +301,18 @@ function ItemsList({ data }: { data: SprintData }) {
           {items.map((item, i) => (
             <Stack key={String(item.id)} gap="xs">
               {i > 0 ? <Separator /> : null}
-              <Row justify="between" align="start" gap="sm">
-                <Stack gap="none">
-                  <Text size="sm" weight="medium">
-                    {`${TYPE_EMOJI[item.type]} ${item.title}`}
-                  </Text>
-                  <Text size="xs" muted>
-                    {itemDetail(item, ahora)}
-                  </Text>
-                </Stack>
-                <IconButton
-                  icon="open-external"
-                  label={`Abrir #${item.id} en Azure DevOps`}
-                  tooltip="Abrir en Azure DevOps"
-                  size="sm"
-                  variant="ghost"
-                  onPress={() => openItem(item)}
-                />
-              </Row>
+              <Stack gap="none" align="start">
+                <Text size="sm" weight="medium">
+                  {`${TYPE_EMOJI[item.type]} ${item.title}`}
+                </Text>
+                {/* El link es el número: es corto, así que nunca salta de línea (Orca centra el texto de un link largo). */}
+                <Text size="xs" muted>
+                  <Link key={String(item.id)} onPress={() => openItem(item)}>
+                    {`#${item.id}`}
+                  </Link>
+                  {` · ${itemDetail(item, ahora)}`}
+                </Text>
+              </Stack>
             </Stack>
           ))}
         </Stack>
