@@ -2,7 +2,6 @@
 import { afterEach, assert, mockHost, mount, test, type TestPanel } from 'orca/testing'
 import type { Result, SprintData } from './protocol'
 import * as panelModule from './panel'
-import { detalleLineas } from './sprint'
 
 let panel: TestPanel | undefined
 afterEach(async () => {
@@ -25,9 +24,9 @@ const sprintData = (over: Partial<SprintData> = {}): SprintData => ({
   ],
   iterationId: 'it-2',
   items: [
-    { id: 1, title: 'Mía', type: 'User Story', state: 'Active', assignedTo: { id: 'me-id', name: 'Yo', email: '' }, url: `${ITEM_URL}/1` },
-    { id: 2, title: 'Libre', type: 'Bug', state: 'New', assignedTo: null, url: `${ITEM_URL}/2` },
-    { id: 3, title: 'Ajena', type: 'Bug', state: 'Active', assignedTo: { id: 'x', name: 'Otro', email: 'x@y' }, url: `${ITEM_URL}/3` }
+    { id: 1, title: 'Mía', type: 'User Story', state: 'Active', assignedTo: { id: 'me-id', name: 'Yo', email: '' }, url: `${ITEM_URL}/1`, modificado: Date.now() - 3 * 86_400_000 },
+    { id: 2, title: 'Libre', type: 'Bug', state: 'New', assignedTo: null, url: `${ITEM_URL}/2`, modificado: null },
+    { id: 3, title: 'Ajena', type: 'Bug', state: 'Active', assignedTo: { id: 'x', name: 'Otro', email: 'x@y' }, url: `${ITEM_URL}/3`, modificado: null }
   ],
   fetchedAt: Date.now(),
   ...over
@@ -203,61 +202,22 @@ test('un error de Azure se muestra sin perder la tabla anterior', async () => {
   assert.deepEqual(shown(panel), ['1', '2'])
 })
 
-test('clic en un work item lo expande; el botón lo abre en Azure DevOps y Plegar lo cierra', async () => {
+test('clic en un work item lo abre en Azure DevOps', async () => {
   const host = mockHost({ requests: { 'sprint.load': () => sprint() } })
   panel = await mount(panelModule, { host })
   await panel.press({ type: 'ListItem', label: 'Libre' })
-  // Expandir no abre nada: la card reemplaza al item en la lista y muestra el título completo.
-  assert.deepEqual(host.callsOf('shell.openExternal'), [])
-  assert.deepEqual(shown(panel), ['1'])
-  assert.ok(panel.find({ type: 'Text', text: 'Libre' }))
-  assert.ok(panel.find({ type: 'Text', text: 'Bug #2 · Sin asignar' }))
-  await panel.press({ type: 'Button', text: 'Abrir en Azure DevOps' })
   assert.deepEqual((host.callsOf('shell.openExternal') as { url: string }[]).map((c) => c.url), [`${ITEM_URL}/2`])
-  await panel.press({ type: 'IconButton', label: 'Plegar' })
-  assert.ok(panel.find({ type: 'ListItem', label: 'Libre' }))
   assert.deepEqual(panel.refusals, [])
   assert.deepEqual(panel.errors, [])
 })
 
-test('el detalle muestra hace cuánto se actualizó, quién, prioridad y etiquetas', () => {
-  const ahora = Date.parse('2026-11-13T12:00:00Z')
-  const item = {
-    id: 7,
-    title: 'Investigar caché',
-    type: 'Spike' as const,
-    state: 'Active',
-    assignedTo: null,
-    url: `${ITEM_URL}/7`,
-    detalle: {
-      creado: '2026-11-03T12:00:00Z',
-      creadoPor: 'Ana Pérez',
-      modificado: '2026-11-13T11:30:00Z',
-      modificadoPor: 'Yo',
-      enEstadoDesde: '2026-11-11T12:00:00Z',
-      prioridad: 2,
-      tags: ['backend', 'caché']
-    }
-  }
-  assert.deepEqual(detalleLineas(item, ahora), [
-    'Spike #7 · Sin asignar',
-    'Active desde hace 2 días',
-    'Última actualización hace 30 min por Yo',
-    'Creado hace 10 días por Ana Pérez',
-    'Prioridad 2',
-    'Etiquetas: backend, caché'
-  ])
-  // Sin detalle (o con fechas que no se entienden) quedan solo las líneas con dato.
-  assert.deepEqual(detalleLineas({ ...item, detalle: { modificado: 'x' } }, ahora), ['Spike #7 · Sin asignar', 'Estado: Active'])
-})
-
-test('cada item muestra id, estado y asignado en su segunda línea', async () => {
+test('cada item muestra id, estado, asignado y hace cuánto se modificó en su segunda línea', async () => {
   panel = await mount(panelModule, { host: mockHost({ requests: { 'sprint.load': () => sprint() } }) })
   const items = panel.findAll({ type: 'ListItem' })
   assert.deepEqual(
     items.map((li) => [li.props.icon, li.props.title, li.props.description]),
     [
-      ['book', 'Mía', '#1 · Active · Yo'],
+      ['book', 'Mía', '#1 · Active · Yo · hace 3 días'],
       ['bug', 'Libre', '#2 · New · Sin asignar']
     ]
   )

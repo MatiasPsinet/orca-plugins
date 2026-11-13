@@ -21,7 +21,7 @@ const items: WorkItem[] = ([
   { id: 3, title: 'Sin asignar', type: 'User Story', state: 'New', assignedTo: null },
   { id: 4, title: 'De otro', type: 'Bug', state: 'Active', assignedTo: otro },
   { id: 5, title: 'Otra de otro', type: 'User Story', state: 'Closed', assignedTo: otro }
-] as Omit<WorkItem, 'url'>[]).map((item) => ({ ...item, url: '' }))
+] as Omit<WorkItem, 'url' | 'modificado'>[]).map((item) => ({ ...item, url: '', modificado: null }))
 
 const ids = (list: WorkItem[]) => list.map((i) => i.id)
 

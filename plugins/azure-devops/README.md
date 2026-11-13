@@ -41,7 +41,7 @@ En **Settings → Plugins → Azure DevOps** se eligen:
 ## Sección Sprint
 
 **Lista.** Cada item en dos líneas: ícono (📖 historia / 🐞 bug) y título, y debajo
-`#id · estado · asignado`. Clic abre el item en Azure DevOps.
+`#id · estado · asignado · hace cuánto se modificó`. Clic abre el item en Azure DevOps.
 
 **Filtros.** La sección "Filtros" está plegada por defecto y muestra un resumen en una línea. Adentro:
 

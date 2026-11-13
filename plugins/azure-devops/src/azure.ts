@@ -1,24 +1,10 @@
 // Cliente REST mínimo de Azure DevOps y carga del sprint. Solo corre en el worker (los paneles no
 // tienen red).
-import type { DetalleWorkItem, ErrorCode, Identity, Iteration, Result, SprintData, SprintQuery, Team, WorkItem, WorkItemType } from './protocol'
+import type { ErrorCode, Identity, Iteration, Result, SprintData, SprintQuery, Team, WorkItem, WorkItemType } from './protocol'
 
 export const PROYECTO_POR_DEFECTO = 'https://dev.azure.com/psinet-ti/Psinet-core-app'
 const API = 'api-version=7.0'
-const FIELDS = [
-  'System.Id',
-  'System.Title',
-  'System.WorkItemType',
-  'System.State',
-  'System.AssignedTo',
-  // Detalle de la card expandida: campos que existen en todos los procesos (Scrum, Agile, CMMI).
-  'System.CreatedDate',
-  'System.CreatedBy',
-  'System.ChangedDate',
-  'System.ChangedBy',
-  'Microsoft.VSTS.Common.StateChangeDate',
-  'Microsoft.VSTS.Common.Priority',
-  'System.Tags'
-]
+const FIELDS = ['System.Id', 'System.Title', 'System.WorkItemType', 'System.State', 'System.AssignedTo', 'System.ChangedDate']
 const BATCH = 200
 
 /**
@@ -301,6 +287,12 @@ function safeMessage(body: string): string {
 const toType = (azureType: string | undefined): WorkItemType =>
   STORY_TYPES.includes(azureType ?? '') ? 'User Story' : azureType === 'Spike' ? 'Spike' : 'Bug'
 
+/** Una fecha ISO de Azure en ms; null si falta o no se entiende (la respuesta al panel tiene que ser JSON). */
+function aMs(fecha: string | undefined): number | null {
+  const ms = fecha ? Date.parse(fecha) : NaN
+  return Number.isNaN(ms) ? null : ms
+}
+
 function toWorkItem(raw: RawWorkItem, proyecto: Proyecto): WorkItem {
   const f = raw.fields
   const who = f['System.AssignedTo']
@@ -313,7 +305,7 @@ function toWorkItem(raw: RawWorkItem, proyecto: Proyecto): WorkItem {
       ? { id: who.id ?? '', name: who.displayName ?? who.uniqueName ?? '', email: who.uniqueName ?? '' }
       : null,
     url: workItemUrl(proyecto, raw.id),
-    detalle: toDetalle(f)
+    modificado: aMs(f['System.ChangedDate'])
   }
 }
 
@@ -339,39 +331,7 @@ interface RawWorkItem {
     'System.Title'?: string
     'System.WorkItemType'?: string
     'System.State'?: string
-    'System.AssignedTo'?: RawIdentity
-    'System.CreatedDate'?: string
-    'System.CreatedBy'?: RawIdentity
+    'System.AssignedTo'?: { id?: string; displayName?: string; uniqueName?: string }
     'System.ChangedDate'?: string
-    'System.ChangedBy'?: RawIdentity
-    'Microsoft.VSTS.Common.StateChangeDate'?: string
-    'Microsoft.VSTS.Common.Priority'?: number
-    'System.Tags'?: string
   }
-}
-
-interface RawIdentity {
-  id?: string
-  displayName?: string
-  uniqueName?: string
-}
-
-const nombre = (who: RawIdentity | undefined): string | undefined => who?.displayName ?? who?.uniqueName
-
-function toDetalle(f: RawWorkItem['fields']): DetalleWorkItem {
-  const tags = (f['System.Tags'] ?? '')
-    .split(';')
-    .map((t) => t.trim())
-    .filter(Boolean)
-  const detalle: DetalleWorkItem = {
-    creado: f['System.CreatedDate'],
-    creadoPor: nombre(f['System.CreatedBy']),
-    modificado: f['System.ChangedDate'],
-    modificadoPor: nombre(f['System.ChangedBy']),
-    enEstadoDesde: f['Microsoft.VSTS.Common.StateChangeDate'],
-    prioridad: f['Microsoft.VSTS.Common.Priority'],
-    tags: tags.length ? tags : undefined
-  }
-  // La respuesta al panel tiene que ser JSON puro: Orca rechaza propiedades con valor undefined.
-  return Object.fromEntries(Object.entries(detalle).filter(([, v]) => v !== undefined)) as DetalleWorkItem
 }
