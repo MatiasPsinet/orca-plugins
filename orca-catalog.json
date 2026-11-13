@@ -16,6 +16,18 @@
       "categories": ["panels"],
       "releases": [
         {
+          "version": "0.2.0",
+          "commit": "d3acfdcab8cb54f0ef000a2dca3d0cd29ffcebc3",
+          "contentHash": "8482f74b7b8174972bff6d790355fe994faffb90658241fcd36d246aff6a2424",
+          "execution": "trusted-worker",
+          "minimumOrca": "1.4.248",
+          "name": "Azure DevOps",
+          "contributes": [
+            { "kind": "panels", "name": "Azure DevOps" }
+          ],
+          "capabilities": ["secrets:own", "settings:own"]
+        },
+        {
           "version": "0.1.0",
           "commit": "cde6464d1f2b43b448bb407c9d53d7512a780d35",
           "contentHash": "d864221fcfe186377ba74015e2ae7ada8d18851711be4bba886d014ee5ef50a0",
