@@ -92,6 +92,8 @@ export type EstadoServicios = {
   trabajos: Trabajo[]
   lote: Lote | null
   actualizandoRepos: boolean
+  /** Carpetas que se están revisando solas (tras cambiar de rama); no bloquean al resto. */
+  revisandoRepos: string[]
   /** Sube cada vez que se regenera el estado de los repos, para que el panel lo vuelva a pedir. */
   versionRepos: number
   avisoServicios: Aviso | null

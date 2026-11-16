@@ -110,7 +110,8 @@ function ejecutar(file: string, args: string[], timeout: number): Promise<string
   })
 }
 
-async function correrScript(carpetas: string[]) {
+/** Con `mezclar`, solo reemplaza esos repos dentro del estado existente. */
+async function correrScript(carpetas: string[], mezclar = false) {
   if (!carpetaRaiz()) throw new Error(SIN_RAIZ)
   const dir = await carpetaPlugin()
   if (!dir) throw new Error('No encontré el script de sincronización dentro del plugin.')
@@ -118,6 +119,7 @@ async function correrScript(carpetas: string[]) {
   const repos = carpetas.length ? carpetas.join(',') : '-'
   await ejecutar('pwsh', [
     '-NoProfile', '-File', `${dir}\\scripts\\sync-repos.ps1`, '-Raiz', carpetaRaiz(), '-Repos', repos, '-SinEstado',
+    ...(mezclar ? ['-Mezclar'] : []),
   ], REFRESH_TIMEOUT_MS)
 }
 
@@ -242,6 +244,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     trabajos: [...corriendo.values()],
     lote: lote ? { ...lote } : null,
     actualizandoRepos,
+    revisandoRepos: [...revisando.keys()],
     versionRepos,
     avisoServicios,
     avisoRepos,
@@ -524,14 +527,39 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
 
   /** La rama a la que se cambió desde el panel, mientras el estado de los repos todavía no la refleja. */
   const ramaCambiada = new Map<string, string>()
+  /** Repos que se están revisando solos (tras cambiar de rama), con cuántas revisiones tienen en cola. */
+  const revisando = new Map<string, number>()
+
+  // Todas las corridas del script escriben el mismo estado-actual.json: van de a una.
+  let colaScript: Promise<unknown> = Promise.resolve()
+  const enCola = <T>(tarea: () => Promise<T>): Promise<T> => {
+    const resultado = colaScript.then(tarea, tarea)
+    colaScript = resultado.catch(() => undefined)
+    return resultado
+  }
 
   const actualizarRepos = async () => {
     actualizandoRepos = true
     try {
-      await correrScript(carpetasMostradas())
+      await enCola(() => correrScript(carpetasMostradas()))
       ramaCambiada.clear()
     } finally {
       actualizandoRepos = false
+      versionRepos++
+    }
+  }
+
+  /** Solo ese repo: el resto del panel sigue disponible mientras tanto. */
+  const revisarRepo = async (repo: string, rama: string) => {
+    revisando.set(repo, (revisando.get(repo) ?? 0) + 1)
+    try {
+      await enCola(() => correrScript([repo], true))
+    } finally {
+      const quedan = (revisando.get(repo) ?? 1) - 1
+      if (quedan > 0) revisando.set(repo, quedan)
+      else revisando.delete(repo)
+      // Si entretanto se cambió a otra rama, esa revisión todavía está pendiente.
+      if (ramaCambiada.get(repo) === rama) ramaCambiada.delete(repo)
       versionRepos++
     }
   }
@@ -706,6 +734,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     await raizLista
     if (!carpetaRaiz()) return { iniciado: false, detalle: SIN_RAIZ }
     if (reposOcupados()) return { iniciado: false, detalle: 'Ya hay otro trabajo con los repos en curso' }
+    if (revisando.has(repo) || ramaCambiada.has(repo)) return { iniciado: false, detalle: 'Ese repo se está revisando tras cambiar de rama; espera unos segundos.' }
     const fila = (await leerSnapshot(carpetasMostradas()))?.filas.find(f => f.carpeta === repo)
     if (!fila?.migrar) return { iniciado: false, detalle: 'Ese repo no tiene migraciones pendientes en tu BD.' }
     const service = await servicioActual(repo)
@@ -810,6 +839,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     if (reposOcupados()) return fallo('Espera a que termine el trabajo con los repos en curso.')
     const service = servicios.find(s => s.repo === repo)
     if (service && corriendo.has(service.name)) return fallo(`${service.name} está ocupado; espera a que termine.`)
+    if (revisando.has(repo)) return fallo(`${detectado.nombre} se está revisando; espera unos segundos.`)
 
     const dir = `${carpetaRaiz()}\\${repo}`
     const nombre = detectado.nombre
@@ -880,8 +910,8 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     ramaCambiada.set(repo, rama)
     avisoRepos = { tone: 'success', lineas }
     versionRepos++
-    // Atraso, migraciones y cambios cambian con la rama: se recalculan en segundo plano.
-    void actualizarRepos().catch(() => undefined)
+    // Atraso, migraciones y cambios cambian con la rama: se recalculan en segundo plano, solo para este repo.
+    void revisarRepo(repo, rama).catch(() => undefined)
     return { ok: true, lineas, chocan: [] }
   })
 

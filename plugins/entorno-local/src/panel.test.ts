@@ -45,6 +45,7 @@ const base: EstadoServicios = {
   trabajos: [],
   lote: null,
   actualizandoRepos: false,
+  revisandoRepos: [],
   versionRepos: 0,
   avisoServicios: null,
   avisoRepos: null,

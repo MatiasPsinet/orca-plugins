@@ -3,7 +3,9 @@ param(
     # Nombres de carpeta dentro de $Raiz. Vacío: todos los repos git que haya.
     [string[]]$Repos = @(),
     [switch]$Precheck,
-    [switch]$SinEstado
+    [switch]$SinEstado,
+    # Reemplaza solo los repos revisados dentro del estado-actual.json existente y conserva el resto.
+    [switch]$Mezclar
 )
 
 # Junta, sin modificar nada, lo que llegó a origin/dev en cada repo y las migraciones
@@ -136,9 +138,24 @@ foreach ($info in $result.repos) {
 }
 $result.hayNovedades = $hayNovedades
 
+$actualPath = Join-Path $outDir 'estado-actual.json'
+if ($Mezclar -and (Test-Path $actualPath)) {
+    $anterior = Get-Content $actualPath -Raw | ConvertFrom-Json
+    $nuevos = @{}
+    foreach ($info in $result.repos) { $nuevos[$info.repo] = $info }
+    $mezcla = @(foreach ($viejo in @($anterior.repos)) {
+            if ($nuevos.ContainsKey($viejo.repo)) { $nuevos[$viejo.repo]; $nuevos.Remove($viejo.repo) } else { $viejo }
+        })
+    $mezcla += @($result.repos | Where-Object { $nuevos.ContainsKey($_.repo) })
+    # La fecha sigue siendo la de la última revisión completa: el resto de los repos no se miró.
+    $result.generado = $anterior.generado
+    $result.repos = $mezcla
+    $result.hayNovedades = $hayNovedades -or [bool]$anterior.hayNovedades
+}
+
 # El panel del plugin actualiza la vista sin marcar las novedades como avisadas.
 if (-not $SinEstado) { $newState | ConvertTo-Json -Depth 5 | Set-Content $statePath -Encoding utf8 }
-$result | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $outDir 'estado-actual.json') -Encoding utf8
+$result | ConvertTo-Json -Depth 6 | Set-Content $actualPath -Encoding utf8
 
 if ($Precheck) {
     if ($hayNovedades) { exit 0 } else { exit 1 }

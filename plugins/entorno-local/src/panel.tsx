@@ -20,6 +20,7 @@ const estado = atom<EstadoServicios>({
   trabajos: [],
   lote: null,
   actualizandoRepos: false,
+  revisandoRepos: [],
   versionRepos: 0,
   avisoServicios: null,
   avisoRepos: null,
@@ -330,7 +331,8 @@ function DetalleRepo() {
   const e = read(estado)
   if (!d) return null
   const fila = d.migrar
-  const ocupado = !!fila && (e.lote !== null || e.actualizandoRepos || e.trabajos.some(t => t.servicio === fila.repo))
+  const ocupado = !!fila && (e.lote !== null || e.actualizandoRepos || e.revisandoRepos.includes(fila.carpeta)
+    || e.trabajos.some(t => t.servicio === fila.repo))
   return (
     <Callout tone="neutral" title={capitalizar(d.titulo)}>
       <Stack gap="xs">
@@ -374,7 +376,8 @@ export function paraTraer(filas: RepoRow[]): RepoRow[] {
   return filas.filter(f => f.traerDev).sort((a, b) => posicion(a) - posicion(b))
 }
 
-const ocupado = (e: EstadoServicios) => e.trabajos.length > 0 || e.lote !== null || e.actualizandoRepos
+const ocupado = (e: EstadoServicios) =>
+  e.trabajos.length > 0 || e.lote !== null || e.actualizandoRepos || e.revisandoRepos.length > 0
 
 // Se recuerda entre aperturas del panel.
 const serviciosAbierto = atom('serviciosAbierto', true, { persist: 'plugin' })
@@ -405,6 +408,7 @@ export function resumenRepos(data: RepoSnapshot | null, e: EstadoServicios): str
       : `Trayendo dev a ${nombre(e.lote.actual)}…`
   }
   if (e.actualizandoRepos) return 'Actualizando…'
+  if (e.revisandoRepos.length) return `Revisando ${e.revisandoRepos.map(nombre).join(', ')}…`
   if (!data) return 'Sin datos'
   const atrasados = data.filas.filter(f => f.atraso > 0).length
   const conBd = data.filas.filter(f => (f.pendientesBd ?? 0) > 0).length
@@ -653,7 +657,8 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
   const reiniciando = e.trabajos.some(t => t.servicio === fila.repo && t.tipo === 'relanzar')
   const ocupadoEste = e.trabajos.some(t => t.servicio === fila.repo)
   const migrandoEste = e.trabajos.some(t => t.servicio === fila.repo && t.tipo === 'migrar')
-  const bloqueado = e.lote !== null || e.actualizandoRepos || reiniciando || migrandoEste
+  const revisandoEste = e.revisandoRepos.includes(fila.carpeta)
+  const bloqueado = e.lote !== null || e.actualizandoRepos || reiniciando || migrandoEste || revisandoEste
   return (
     <Stack gap="xs">
     <Row justify="between" align="center" gap="sm">
@@ -667,8 +672,9 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
           tooltip={e.lote ? 'Espera a que termine el que está en curso'
             : e.actualizandoRepos ? 'Espera a que termine la actualización'
               : ocupadoEste ? `${fila.repo} está ocupado`
-                : 'Cambiar de rama'}
-          disabled={e.lote !== null || e.actualizandoRepos || ocupadoEste}
+                : revisandoEste ? `Revisando ${fila.repo} con la rama nueva`
+                  : 'Cambiar de rama'}
+          disabled={e.lote !== null || e.actualizandoRepos || ocupadoEste || revisandoEste}
           onPress={() => (selector?.carpeta === fila.carpeta ? set(selectorRama, null) : abrirSelectorRama(fila))}
         >
           {fila.rama}
@@ -679,6 +685,8 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
           <Badge tone="warning">Trayendo…</Badge>
         ) : migrandoEste ? (
           <Badge tone="warning">Migrando…</Badge>
+        ) : revisandoEste ? (
+          <Badge tone="neutral">Revisando…</Badge>
         ) : fila.traerDev ? (
           <IconButton
             icon="download"
