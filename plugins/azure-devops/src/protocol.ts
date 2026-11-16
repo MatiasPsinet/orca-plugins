@@ -69,7 +69,7 @@ export interface SprintQuery {
 
 // --- Pull requests ---
 
-/** Un PR de otra persona que está por delante del mío en el mismo repo y rama destino. */
+/** Un PR (de otra persona o mío) que está por delante del mío en el mismo repo y rama destino. */
 export type PrAjeno = { id: number; titulo: string; autor: string; creado: number; url: string }
 
 /** Un hilo de comentarios sin resolver. */
