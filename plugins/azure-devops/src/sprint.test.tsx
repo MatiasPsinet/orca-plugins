@@ -32,7 +32,8 @@ const sprintData = (over: Partial<SprintData> = {}): SprintData => ({
   ...over
 })
 
-const FILTERS = { type: 'Collapsible', label: 'Filtros' }
+const FILTERS = { type: 'Button', text: 'Filtros' }
+const SECCION_SPRINT = { type: 'Button', text: 'Sprint 2' }
 /** Lo que el panel le pidió al worker en cada `plugin.request`. */
 const requestInputs = (host: ReturnType<typeof mockHost>): unknown[] =>
   (host.callsOf('plugin.request') as { input: unknown }[]).map((c) => c.input)
@@ -41,7 +42,7 @@ const requestInputs = (host: ReturnType<typeof mockHost>): unknown[] =>
 /** Los ids de los work items visibles, en orden (el número de cada uno es un link). */
 const shown = (p: TestPanel): string[] => p.findAll({ type: 'Link' }).map((l) => String(l.key))
 const openFilters = async (p: TestPanel) => {
-  if (!p.find({ label: 'Sprint' })) await p.toggle(FILTERS)
+  if (!p.find({ label: 'Sprint' })) await p.press(FILTERS)
 }
 /** Texto de los chips de estado activos. */
 const activeStates = (p: TestPanel): string[] =>
@@ -228,7 +229,7 @@ test('los filtros arrancan plegados con un resumen, y abrirlos queda recordado',
   assert.ok(section)
   assert.ok(panel.find({ type: 'Text', text: '📖🐞🔍 · Mías + Sin asignar · Todos los estados' }))
   assert.equal(panel.find({ label: 'Sprint' }), null)
-  await panel.toggle(FILTERS)
+  await panel.press(FILTERS)
   assert.ok(panel.find({ label: 'Sprint' }))
   assert.equal(panel.persisted.plugin['ui.filtersOpen'], true)
 })
@@ -241,7 +242,7 @@ test('el resumen refleja filtros guardados', async () => {
 
 test('la sección del sprint se titula con el sprint y resume equipo y cantidad', async () => {
   panel = await mount(panelModule, { host: mockHost({ requests: { 'sprint.load': () => sprint() } }) })
-  assert.ok(panel.find({ type: 'Button', text: '▾ Sprint 2' }))
+  assert.ok(panel.find(SECCION_SPRINT))
   assert.ok(panel.find({ type: 'Text', text: '👥 Alfa · 📋 2/3' }))
   // Una sola hora de actualización para las dos secciones, junto al ⟳.
   assert.equal(panel.findAll({ type: 'Text', text: /^actualiza(do hace|ndo…)/ }).length, 1)
@@ -249,13 +250,13 @@ test('la sección del sprint se titula con el sprint y resume equipo y cantidad'
 
 test('las dos secciones se pliegan y queda recordado', async () => {
   panel = await mount(panelModule, { host: mockHost({ requests: { 'sprint.load': () => sprint() } }) })
-  await panel.press({ type: 'Button', text: '▾ Sprint 2' })
+  await panel.press(SECCION_SPRINT)
   assert.deepEqual(shown(panel), [])
-  assert.ok(panel.find({ type: 'Text', text: /^👥 Alfa · 📋 2\/3/ }), 'plegada sigue mostrando el resumen')
+  assert.ok(panel.find({ type: 'Text', text: '👥 Alfa · 📋 2/3' }), 'plegada sigue mostrando el resumen')
   assert.equal(panel.persisted.plugin['ui.sprintOpen'], false)
-  await panel.press({ type: 'Button', text: /^▾ Mis PR/ })
+  await panel.press({ type: 'Button', text: 'Mis PR' })
   assert.equal(panel.persisted.plugin['ui.prsOpen'], false)
-  await panel.press({ type: 'Button', text: '▸ Sprint 2' })
+  await panel.press(SECCION_SPRINT)
   assert.ok(panel.find({ type: 'Text', text: '🐞 Libre' }))
 })
 
@@ -289,6 +290,6 @@ test('el orden de la lista se elige en los filtros, queda guardado y aparece en 
   await panel.select({ label: 'Ordenar por' }, 'titulo')
   assert.deepEqual(shown(panel), ['2', '1'])
   assert.equal(panel.persisted.plugin['sort.items'], 'titulo')
-  await panel.toggle(FILTERS)
+  await panel.press(FILTERS)
   assert.ok(panel.find({ type: 'Text', text: /· ↕ Título$/ }))
 })

@@ -16,6 +16,11 @@ export function pasoDelReloj(ultimas: Array<number | null>, ahora: number, ultim
   return muestraSegundos || ahora - ultimoPaso >= 30_000
 }
 
+/** Al volver a verse el panel: si alguna parte nunca se trajo o es más vieja que el intervalo. */
+export function necesitaActualizar(ultimas: Array<number | null>, ahora: number, intervaloMs: number): boolean {
+  return ultimas.some((at) => at === null || ahora - at >= intervaloMs)
+}
+
 export const CARGANDO = 'Cargando…'
 export const ERROR_CARGA = 'No se pudo cargar'
 

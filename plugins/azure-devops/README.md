@@ -3,14 +3,15 @@
 Un panel (ícono de bandera) con tus pull requests y el sprint de Azure DevOps en la misma pantalla, cada
 uno en una sección plegable, con un solo Personal Access Token de solo lectura:
 
-- **Mis PR**: tus pull requests activos, sus comentarios sin resolver y los PR de otros que están antes
-  que el tuyo.
+- **Mis PR**: tus pull requests activos, sus comentarios sin resolver y los PR que están antes que el
+  tuyo.
 - **Sprint**: los work items del sprint, historias (Product Backlog Item) y bugs, filtrados para ver lo
   tuyo y lo que está sin asignar.
 
-Cada sección muestra un resumen corto bajo su título, así que plegadas ocupan poco: en Mis PR
+Cada sección (y los filtros del sprint) se pliega con el chevron de su título y muestra un resumen corto
+bajo él, así que plegadas ocupan poco: en Mis PR
 `2 activos · 💬 3 · ⚠️ 1 conflicto` (💬 comentarios sin resolver) y en el sprint
-`👥 equipo · 📋 visibles/total`. Arriba, `actualizado hace 1 min` dice cuándo se actualizaron (las
+`👥 equipo · 📋 visibles/total`. Junto al título de Mis PR, `actualizado hace 1 min` dice cuándo se actualizaron (las
 dos van juntas), ⟳ actualiza las dos y 🗑 borra el token.
 
 Reemplaza a los plugins **Azure Sprint** y **Pull Requests**, que se conectaban cada uno a su manera y
@@ -78,9 +79,9 @@ comentarios abiertos.
 - **Comentarios sin resolver**: cuántos hilos de comentarios de personas siguen abiertos. Al pasar el
   mouse se ve un resumen de quién comentó, y con un clic se despliegan todos bajo el PR; los votos y las
   actualizaciones automáticas no cuentan.
-- **La cola**: los PR de otras personas que están activos en el mismo repo, hacia la misma rama y
-  creados antes que el tuyo, del más antiguo al más nuevo. Si se mergean primero, el tuyo puede quedar
-  con conflictos.
+- **La cola**: los PR que están activos en el mismo repo, hacia la misma rama y creados antes que el
+  tuyo, del más antiguo al más nuevo. Cuentan también los tuyos anteriores (aparecen como `Yo`). Si se
+  mergean primero, el tuyo puede quedar con conflictos.
 - Si el PR es borrador o ya tiene conflictos con su rama destino.
 
 Al hacer clic en el número de un PR (o de uno de la cola, `↳ #805 · Ana · 1 d`) se abre en el

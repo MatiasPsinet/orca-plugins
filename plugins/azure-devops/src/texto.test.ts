@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { estadoActualizacion, hace, haceCuanto, pasoDelReloj } from './texto'
+import { estadoActualizacion, hace, haceCuanto, necesitaActualizar, pasoDelReloj } from './texto'
 
 test('hace cuánto y el estado de actualización dicen lo mismo en las dos secciones', () => {
   const ahora = Date.parse('2026-11-11T12:00:00Z')
@@ -23,4 +23,11 @@ test('el reloj avanza cada segundo solo mientras hay algo de hace menos de un mi
   assert.equal(pasoDelReloj([ahora - 5 * 60_000, null], ahora, ahora - 1_000), false)
   assert.equal(pasoDelReloj([ahora - 5 * 60_000, null], ahora, ahora - 30_000), true)
   assert.equal(pasoDelReloj([null, null], ahora, ahora - 1_000), false)
+})
+
+test('al volver a verse, el panel se pone al día solo si la data es más vieja que el intervalo', () => {
+  const ahora = Date.parse('2026-11-11T12:00:00Z')
+  assert.equal(necesitaActualizar([ahora - 30_000, ahora - 60_000], ahora, 120_000), false)
+  assert.equal(necesitaActualizar([ahora - 30_000, ahora - 180_000], ahora, 120_000), true)
+  assert.equal(necesitaActualizar([null, ahora], ahora, 120_000), true)
 })

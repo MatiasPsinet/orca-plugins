@@ -1,5 +1,5 @@
 // Sección "Mis PR" del panel (src/panel.tsx): mis pull requests activos, sus comentarios sin resolver
-// y la cola de PR de otros.
+// y la cola de PR que van antes.
 // Los consulta el worker cada 2 minutos; el panel le pide el último estado.
 import {
   Button, Callout, EmptyState, Link, Row, Separator, Spinner, Stack, Text,
@@ -61,10 +61,19 @@ export async function leer() {
   }
 }
 
-export function setup() {
+/**
+ * Lee el estado del worker cada tanto mientras el panel se ve. Con el panel oculto no pide nada: así no
+ * acumula trabajo mientras Orca está de fondo (al volver, Orca le da pocos segundos al panel para
+ * responder y si no lo suspende).
+ */
+export function setup(visible: () => boolean = () => true) {
   let timer: ReturnType<typeof setTimeout> | undefined
   let activo = true
   const ciclo = async () => {
+    if (!visible()) {
+      if (activo) timer = setTimeout(ciclo, INTERVALO_QUIETO_MS)
+      return
+    }
     const e = await leer()
     if (activo) timer = setTimeout(ciclo, !e || e.actualizando || e.estado === 'cargando' ? INTERVALO_OCUPADO_MS : INTERVALO_QUIETO_MS)
   }
