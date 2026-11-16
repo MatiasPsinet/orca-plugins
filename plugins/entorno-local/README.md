@@ -70,7 +70,7 @@ Con **Traer todo** lo hace con todos los atrasados, uno a la vez. Un repo sin se
 
 Los trabajos largos siguen aunque cierres el panel; al volver a abrirlo se ve en qué van o cómo terminaron. Las secciones se pueden plegar a una línea con su resumen.
 
-El estado de los repos lo calcula `scripts/sync-repos.ps1` y lo guarda en la subcarpeta `Sync` de tu carpeta raíz. El plugin lo vuelve a correr solo cuando el último estado tiene más de una hora (lo revisa al abrir Orca y cada 5 minutos), así el panel muestra lo que llegó a `origin/dev` sin presionar Actualizar. El script no cambia nada en los repos; también se puede correr a mano:
+El estado de los repos lo calcula `scripts/sync-repos.ps1` y lo guarda en la subcarpeta `Sync` de tu carpeta raíz. El plugin lo vuelve a correr solo cuando el último estado es más viejo que el ajuste **Revisar repos cada** (1 hora por defecto; 15 min a 4 h, o Nunca para hacerlo solo con Actualizar). Lo mira al abrir Orca y cada 5 minutos, así el panel muestra lo que llegó a `origin/dev` sin presionar Actualizar. El script no cambia nada en los repos; también se puede correr a mano:
 
 ```powershell
 pwsh -File scripts/sync-repos.ps1 -Raiz C:\Users\tu-usuario\Dev -Repos Module-CRM,Angular-Frontend
@@ -80,7 +80,7 @@ Con `-Precheck` sale con código 0 solo si hay novedades que no se habían avisa
 
 ## Permisos que pide
 
-- **Leer y cambiar sus propios ajustes**: la carpeta raíz y los repos elegidos.
+- **Leer y cambiar sus propios ajustes**: la carpeta raíz, los repos elegidos y cada cuánto revisarlos.
 - **Leer y escribir en terminales**: para reiniciar servicios y traer dev en la terminal de cada repo.
 - **Ver tus workspaces**: para encontrar la terminal de cada repo.
 - **Notificaciones**: el aviso de servicio caído.

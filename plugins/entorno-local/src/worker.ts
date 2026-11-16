@@ -146,9 +146,23 @@ const esperar = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const STATUS_ID = 'servicios'
 const INTERVAL_MS = 30_000
 const TIMEOUT_MS = 5_000
-/** Cada cuánto se vuelve a comparar con origin/dev sin que nadie presione Actualizar. */
-const REVISION_REPOS_MS = 60 * 60_000
+/** Valores del ajuste «Revisar repos cada»; null es «Nunca». */
+const REVISION_REPOS: Record<string, number | null> = {
+  '15m': 15 * 60_000,
+  '30m': 30 * 60_000,
+  '1h': 60 * 60_000,
+  '2h': 2 * 60 * 60_000,
+  '4h': 4 * 60 * 60_000,
+  nunca: null,
+}
+const REVISION_REPOS_DEFECTO = '1h'
 const CHEQUEO_REVISION_MS = 5 * 60_000
+let revisionReposMs: number | null = REVISION_REPOS[REVISION_REPOS_DEFECTO]
+
+function leerRevisionRepos(valor: unknown): number | null {
+  const clave = typeof valor === 'string' && valor in REVISION_REPOS ? valor : REVISION_REPOS_DEFECTO
+  return REVISION_REPOS[clave]
+}
 
 type Fetcher = (url: string, init: { signal: AbortSignal }) => Promise<{ ok: boolean; status: number }>
 
@@ -311,6 +325,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     const ajustes = await orca.settings.get().catch(() => ({} as Record<string, unknown>))
     const valor = normalizarRaiz(ajustes.carpetaRaiz)
     ajustesServicio = leerAjustes(ajustes.ajustesServicio)
+    revisionReposMs = leerRevisionRepos(ajustes.revisionRepos)
     problemaRaiz = null
     detectados = valor ? await descubrir(valor) : []
     if (valor && detectados.length === 0) {
@@ -911,9 +926,9 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
 
   // Se mide desde el último estado escrito, así un Actualizar a mano o un reinicio del worker no la adelantan.
   const revisarSiToca = async () => {
-    if (!carpetaRaiz() || reposOcupados()) return
+    if (revisionReposMs === null || !carpetaRaiz() || reposOcupados()) return
     const info = await stat(estadoPath()).catch(() => null)
-    if (info && Date.now() - info.mtimeMs < REVISION_REPOS_MS) return
+    if (info && Date.now() - info.mtimeMs < revisionReposMs) return
     await actualizarRepos().catch(() => undefined)
   }
   void raizLista.then(revisarSiToca)
