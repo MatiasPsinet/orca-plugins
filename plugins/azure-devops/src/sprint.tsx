@@ -41,6 +41,7 @@ import {
   stateCounts,
   stateOptions,
   toggle,
+  typeCounts,
   type Assignment,
   type Filters
 } from './filters'
@@ -182,6 +183,7 @@ export function filtersSummary(filters: Filters, orden: Orden = ORDEN_POR_DEFECT
 function FiltersSection({ data }: { data: SprintData }) {
   const filters = currentFilters()
   const counts = assignmentCounts(data.items, filters, data.me)
+  const perType = typeCounts(data.items, filters, data.me)
   const states = stateOptions(data.items, filters.states)
   const perState = stateCounts(data.items, filters, data.me)
   const iteration = read(iterationAtom)
@@ -209,7 +211,7 @@ function FiltersSection({ data }: { data: SprintData }) {
             {ALL_TYPES.map((type: WorkItemType) => (
               <Chip
                 key={type}
-                label={type}
+                label={`${type} (${perType[type]})`}
                 active={filters.types.includes(type)}
                 onPress={() => update(typesAtom, (v) => toggle(v, type))}
               />

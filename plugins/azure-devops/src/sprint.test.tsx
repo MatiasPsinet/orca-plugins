@@ -46,7 +46,7 @@ const openFilters = async (p: TestPanel) => {
 }
 /** Texto de los chips de estado activos. */
 const activeStates = (p: TestPanel): string[] =>
-  p.findAll({ type: 'Button' }).filter((b) => b.props.variant === 'solid' && /^(Todos|\w+ \(\d+\))$/.test(b.text) && !/^(Mías|Otros|Bug)/.test(b.text)).map((b) => b.text)
+  p.findAll({ type: 'Button' }).filter((b) => b.props.variant === 'solid' && /^(Todos|\w+ \(\d+\))$/.test(b.text) && !/^(Mías|Otros|Bug|Spike|User Story)/.test(b.text)).map((b) => b.text)
 
 test('por defecto muestra Mías + Sin asignar de ambos tipos y todos los estados', async () => {
   const host = mockHost({ requests: { 'sprint.load': () => sprint() } })
@@ -65,8 +65,8 @@ test('los chips y el estado filtran y quedan guardados', async () => {
   await openFilters(panel)
   await panel.press({ text: /^Otros/ })
   assert.deepEqual(shown(panel), ['1', '2', '3'])
-  await panel.press({ text: 'User Story' })
-  await panel.press({ text: 'Spike' })
+  await panel.press({ text: /^User Story \(/ })
+  await panel.press({ text: /^Spike \(/ })
   assert.deepEqual(shown(panel), ['2', '3'])
   await panel.press({ text: /^Active \(\d/ })
   assert.deepEqual(shown(panel), ['3'])
@@ -270,11 +270,11 @@ test('varios clics seguidos sobre el mismo filtro se aplican todos', async () =>
   const host = mockHost({ requests: { 'sprint.load': () => sprint() } })
   panel = await mount(panelModule, { host })
   await openFilters(panel)
-  await panel.press({ text: 'Bug' })
-  await panel.press({ text: 'User Story' })
-  await panel.press({ text: 'Spike' })
+  await panel.press({ text: /^Bug \(/ })
+  await panel.press({ text: /^User Story \(/ })
+  await panel.press({ text: /^Spike \(/ })
   assert.deepEqual(panel.persisted.plugin['filter.types'], [])
-  await panel.press({ text: 'Bug' })
+  await panel.press({ text: /^Bug \(/ })
   assert.deepEqual(panel.persisted.plugin['filter.types'], ['Bug'])
   await panel.press({ text: /^Active \(\d/ })
   await panel.press({ text: /^New \(\d/ })

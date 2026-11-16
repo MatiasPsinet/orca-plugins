@@ -51,13 +51,15 @@ largo, sigue en la línea de abajo), y debajo `#id · estado (cuánto lleva en �
 **Filtros.** La sección "Filtros" está plegada por defecto y muestra un resumen debajo
 (`📖🐞🔍 · Mías + Sin asignar · Todos los estados`). Adentro:
 
-- **Tipo:** User Story, Bug y Spike, todos activos por defecto. "User Story" incluye los Product Backlog
-  Item, que es como se llaman las historias en el proceso Scrum del proyecto.
+- **Tipo:** User Story, Bug y Spike, con su cantidad entre paréntesis (`Bug (3)`), todos activos por
+  defecto. "User Story" incluye los Product Backlog Item, que es como se llaman las historias en el
+  proceso Scrum del proyecto.
 - **Asignación:** Mías, Sin asignar y Otros, con su cantidad entre paréntesis; por defecto Mías + Sin
   asignar. "Mías" sale de la identidad del token.
 - **Estado:** selección múltiple con la cantidad de cada uno (`Testing (4)`) y "Todos" (por defecto).
-- **Ordenar por:** número (por defecto), última modificación (lo más reciente primero), estado,
-  asignado ("Sin asignar" al final), título o tipo. Si no es por número, el resumen lo muestra
+- **Ordenar por:** número (por defecto), cambio de estado (el que entró a su estado más recientemente
+  primero, el mismo tiempo que se ve en cada item), última modificación (cualquier edición, también las
+  masivas; lo más reciente primero), estado, asignado ("Sin asignar" al final), título o tipo. Si no es por número, el resumen lo muestra
   (`↕ Última modificación`).
 - **Sprint:** por defecto sigue el sprint actual; si eliges otro, queda fijo hasta que vuelvas a
   "Seguir el sprint actual".

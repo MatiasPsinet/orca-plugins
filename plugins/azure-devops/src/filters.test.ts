@@ -9,7 +9,8 @@ import {
   sortItems,
   stateCounts,
   stateOptions,
-  toggle
+  toggle,
+  typeCounts
 } from './filters'
 import type { Identity, WorkItem } from './protocol'
 
@@ -77,6 +78,12 @@ test('cuenta por estado respetando tipo y asignación', () => {
   assert.deepEqual(stateCounts(items, filters, me), { Active: 1, New: 2 })
 })
 
+test('cuenta por tipo respetando asignación y estado', () => {
+  const filters = { types: [], assignments: DEFAULT_ASSIGNMENTS, states: ALL_STATES }
+  assert.deepEqual(typeCounts(items, filters, me), { 'User Story': 2, Bug: 1, Spike: 0 })
+  assert.deepEqual(typeCounts(items, { ...filters, states: ['New'] }, me), { 'User Story': 1, Bug: 1, Spike: 0 })
+})
+
 test('cuenta por chip respetando tipo y estado', () => {
   assert.deepEqual(assignmentCounts(items, { types: ['User Story'], assignments: [], states: ALL_STATES }, me), {
     mine: 1,
@@ -90,13 +97,14 @@ test('ordenar: por número, más reciente primero, de la A a la Z y "Sin asignar
   const ana = { id: 'a', name: 'Ana', email: '' }
   const beto = { id: 'b', name: 'beto', email: '' }
   const items = [
-    { ...base, id: 3, title: 'Zeta', state: 'New', assignedTo: null, modificado: 300 },
-    { ...base, id: 1, title: 'alfa', state: 'Active', assignedTo: beto, modificado: null },
+    { ...base, id: 3, title: 'Zeta', state: 'New', assignedTo: null, modificado: 300, enEstadoDesde: 100 },
+    { ...base, id: 1, title: 'alfa', state: 'Active', assignedTo: beto, modificado: null, enEstadoDesde: 200 },
     { ...base, id: 2, title: 'Beta', state: 'Active', assignedTo: ana, modificado: 500, type: 'Bug' as const }
   ]
   const ids = (orden: Parameters<typeof sortItems>[1]) => sortItems(items, orden).map((i) => i.id)
   assert.deepEqual(ids('id'), [1, 2, 3])
   assert.deepEqual(ids('modificado'), [2, 3, 1])
+  assert.deepEqual(ids('enEstado'), [1, 3, 2])
   assert.deepEqual(ids('titulo'), [1, 2, 3])
   assert.deepEqual(ids('estado'), [1, 2, 3])
   assert.deepEqual(ids('asignado'), [2, 1, 3])
