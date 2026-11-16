@@ -30,21 +30,22 @@ export const urlPr = (base: string, proyecto: string, repo: string, id: number) 
   `${base}/${encodeURIComponent(proyecto)}/_git/${encodeURIComponent(repo)}/pullrequest/${id}`
 
 /**
- * Los PR de otras personas que están por delante del mío: activos, en el mismo repo, hacia la misma
- * rama y creados antes. Del más antiguo al más nuevo, que es el orden en que se suelen mergear.
+ * Los PR que están por delante del mío: activos, en el mismo repo, hacia la misma rama y creados antes,
+ * sean de otras personas o míos (un PR mío anterior también se mergea primero). Del más antiguo al más
+ * nuevo, que es el orden en que se suelen mergear. Los míos llevan "Yo" como autor.
  */
 export function colaDe(mio: PrApi, activos: PrApi[], base: string, proyecto: string): PrAjeno[] {
   const creado = Date.parse(mio.creationDate)
   return activos
     .filter(pr => pr.repository.id === mio.repository.id
       && pr.targetRefName === mio.targetRefName
-      && pr.createdBy.id !== mio.createdBy.id
+      && pr.pullRequestId !== mio.pullRequestId
       && Date.parse(pr.creationDate) < creado)
     .sort((a, b) => Date.parse(a.creationDate) - Date.parse(b.creationDate))
     .map(pr => ({
       id: pr.pullRequestId,
       titulo: pr.title,
-      autor: pr.createdBy.displayName,
+      autor: pr.createdBy.id === mio.createdBy.id ? 'Yo' : pr.createdBy.displayName,
       creado: Date.parse(pr.creationDate),
       url: urlPr(base, proyecto, pr.repository.name, pr.pullRequestId),
     }))

@@ -15,7 +15,7 @@ const pr = (id: number, autor: string, repo: string, creado: string, destino = '
   repository: { id: repo, name: repo },
 })
 
-test('la cola son los PR de otros, mismo repo y destino, creados antes que el mío', () => {
+test('la cola son los PR del mismo repo y destino creados antes que el mío, también los míos', () => {
   const mio = pr(10, 'yo', 'Module-CRM', '2026-11-10T12:00:00Z')
   const activos = [
     mio,
@@ -24,10 +24,12 @@ test('la cola son los PR de otros, mismo repo y destino, creados antes que el m�
     pr(11, 'c', 'Module-CRM', '2026-11-10T13:00:00Z'), // después del mío
     pr(9, 'd', 'Module-RRHH', '2026-11-10T09:00:00Z'), // otro repo
     pr(6, 'e', 'Module-CRM', '2026-11-08T09:00:00Z', 'refs/heads/main'), // otra rama destino
-    pr(5, 'yo', 'Module-CRM', '2026-11-08T09:00:00Z'), // otro mío
+    pr(5, 'yo', 'Module-CRM', '2026-11-08T09:00:00Z'), // otro mío, anterior: también va antes
+    pr(12, 'yo', 'Module-CRM', '2026-11-10T14:00:00Z'), // otro mío, posterior
   ]
-  assert.deepEqual(colaDe(mio, activos, BASE, 'P').map(p => p.id), [7, 8])
-  assert.equal(colaDe(mio, activos, BASE, 'P')[0].url, `${BASE}/P/_git/Module-CRM/pullrequest/7`)
+  assert.deepEqual(colaDe(mio, activos, BASE, 'P').map(p => p.id), [5, 7, 8])
+  assert.deepEqual(colaDe(mio, activos, BASE, 'P').map(p => p.autor), ['Yo', 'Persona a', 'Persona b'])
+  assert.equal(colaDe(mio, activos, BASE, 'P')[1].url, `${BASE}/P/_git/Module-CRM/pullrequest/7`)
 })
 
 test('solo cuentan los hilos de personas que siguen abiertos', () => {

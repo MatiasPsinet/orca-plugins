@@ -8,7 +8,6 @@ import {
   atom,
   Button,
   Callout,
-  Collapsible,
   EmptyState,
   Link,
   plugin,
@@ -46,6 +45,7 @@ import {
   type Filters
 } from './filters'
 import type { SprintData, WorkItem, WorkItemType } from './protocol'
+import { Plegable } from './plegable'
 import { ahoraAtom, CARGANDO, ERROR_CARGA, hace } from './texto'
 
 // --- Estado persistido por Orca para el plugin ---
@@ -195,8 +195,12 @@ function FiltersSection({ data }: { data: SprintData }) {
   ]
   const open = read(filtersOpenAtom)
   return (
-    <Stack gap="none">
-      <Collapsible title="Filtros" open={open} onChange={(o) => set(filtersOpenAtom, o)}>
+    <Plegable
+      titulo="Filtros"
+      resumen={open ? '' : filtersSummary(filters, read(ordenAtom))}
+      abierta={open}
+      alternar={(o) => set(filtersOpenAtom, o)}
+    >
         <Stack gap="sm">
           <Row gap="xs" wrap align="center">
             <Text size="xs" muted>
@@ -259,14 +263,7 @@ function FiltersSection({ data }: { data: SprintData }) {
             />
           ) : null}
         </Stack>
-      </Collapsible>
-      {/* El resumen va aparte y no en `description`, para que un resumen largo salte de línea en vez de cortarse. */}
-      {open ? null : (
-        <Text size="xs" muted>
-          {filtersSummary(filters, read(ordenAtom))}
-        </Text>
-      )}
-    </Stack>
+    </Plegable>
   )
 }
 

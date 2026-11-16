@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "azure-devops",
   "name": "Azure DevOps",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Los work items del sprint y tus pull requests de Azure DevOps, con un solo Personal Access Token de solo lectura.",
   "engines": {
     "orca": ">=1.4.248"
