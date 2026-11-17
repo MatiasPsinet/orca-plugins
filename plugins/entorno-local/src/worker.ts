@@ -915,6 +915,12 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return { ok: true, lineas, chocan: [] }
   })
 
+  orca.panels.handle('aviso.cerrar', async ({ seccion }) => {
+    if (seccion === 'servicios') avisoServicios = null
+    else avisoRepos = null
+    return { cerrado: true }
+  })
+
   orca.panels.handle('config.get', async () => {
     await raizLista
     await cargarRaiz()

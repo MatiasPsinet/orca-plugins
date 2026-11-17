@@ -145,5 +145,6 @@ declare module 'orca' {
     'rama.listar': { input: { carpeta: string }; output: RamasRepo | { error: string } }
     /** `stash`: guarda los cambios sin commit antes de cambiar, para recuperarlos al volver. */
     'rama.cambiar': { input: { carpeta: string; rama: string; stash: boolean }; output: CambioRama }
+    'aviso.cerrar': { input: { seccion: 'servicios' | 'repos' }; output: { cerrado: boolean } }
   }
 }

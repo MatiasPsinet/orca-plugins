@@ -103,9 +103,9 @@ async function guardarConfigServicio(carpeta: string, b: Borrador | null, d: Est
   await leerEstado()
 }
 
-function ConfigurarServicio() {
+function ConfigurarServicio({ name }: { name: string }) {
   const c = read(configServicio)
-  if (!c) return null
+  if (!c || c.name !== name) return null
   const { borrador: b, estado: { detectado: d, tieneDocker }, guardando } = c
   const modoDetectado = d?.modo === 'docker' ? 'Docker' : 'local'
   const modos = [
@@ -217,9 +217,9 @@ async function copiarDiagnostico(name: string, lineas: string[]) {
   }
 }
 
-function Diagnostico() {
+function Diagnostico({ name }: { name: string }) {
   const d = read(diagnostico)
-  if (!d) return null
+  if (!d || d.name !== name) return null
   return (
     <Callout tone="neutral" title={`${d.name}: cómo lo detecté`}>
       <Stack gap="sm">
@@ -315,10 +315,10 @@ export function tooltipCorto(texto: string, pista = 'clic para ver todo'): strin
  * El detalle completo de un valor de Repos, debajo de la lista, donde el texto largo sí cabe. `migrar`:
  * el de BD con migraciones pendientes, que se pueden aplicar desde ahí.
  */
-const detalleAbierto = atom<{ titulo: string; texto: string; migrar: RepoRow | null } | null>(null)
-const verDetalle = (titulo: string, texto: string, migrar: RepoRow | null = null) => {
+const detalleAbierto = atom<{ carpeta: string; titulo: string; texto: string; migrar: RepoRow | null } | null>(null)
+const verDetalle = (carpeta: string, titulo: string, texto: string, migrar: RepoRow | null = null) => {
   set(selectorRama, null)
-  set(detalleAbierto, { titulo, texto, migrar })
+  set(detalleAbierto, { carpeta, titulo, texto, migrar })
 }
 
 async function migrar(fila: RepoRow) {
@@ -326,10 +326,11 @@ async function migrar(fila: RepoRow) {
   await iniciar(() => plugin.request('repos.migrar', { carpeta: fila.carpeta }))
 }
 
-function DetalleRepo() {
+// Se dibuja bajo la fila presionada: el panel no tiene cómo hacer scroll hasta lo que se abre.
+function DetalleRepo({ carpeta }: { carpeta: string }) {
   const d = read(detalleAbierto)
   const e = read(estado)
-  if (!d) return null
+  if (!d || d.carpeta !== carpeta) return null
   const fila = d.migrar
   const ocupado = !!fila && (e.lote !== null || e.actualizandoRepos || e.revisandoRepos.includes(fila.carpeta)
     || e.trabajos.some(t => t.servicio === fila.repo))
@@ -548,12 +549,21 @@ function ElegirRepos({ c }: { c: Configuracion }) {
   )
 }
 
-function AvisoCallout({ aviso }: { aviso: Aviso | null }) {
+async function cerrarAviso(seccion: 'servicios' | 'repos') {
+  // Se borra al tiro en la vista; el worker también, para que el siguiente sondeo no lo traiga de vuelta.
+  update(estado, e => (seccion === 'servicios' ? { ...e, avisoServicios: null } : { ...e, avisoRepos: null }))
+  await plugin.request('aviso.cerrar', { seccion }).catch(() => undefined)
+}
+
+function AvisoCallout({ aviso, seccion }: { aviso: Aviso | null; seccion: 'servicios' | 'repos' }) {
   if (!aviso) return null
   return (
     <Callout tone={aviso.tone}>
       <Stack gap="xs">
         {aviso.lineas.map(l => <Text size="sm">{l}</Text>)}
+        <Row justify="end">
+          <Button size="xs" variant="ghost" onPress={() => cerrarAviso(seccion)}>Cerrar</Button>
+        </Row>
       </Stack>
     </Callout>
   )
@@ -710,7 +720,7 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
             variant="ghost"
             tone={v.alerta ? 'warning' : 'neutral'}
             tooltip={v.migrar ? `${tooltipCorto(v.detalle)}\nClic para aplicarlas.` : tooltipCorto(v.detalle)}
-            onPress={() => verDetalle(`${fila.repo}: ${v.nombre}`, v.detalle, v.migrar ? fila : null)}
+            onPress={() => verDetalle(fila.carpeta, `${fila.repo}: ${v.nombre}`, v.detalle, v.migrar ? fila : null)}
           >
             {v.texto}
           </Button>
@@ -718,6 +728,7 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
       </Row>
     </Row>
     {selector?.carpeta === fila.carpeta ? <CambiarRama s={selector} /> : null}
+    <DetalleRepo carpeta={fila.carpeta} />
     </Stack>
   )
 }
@@ -735,6 +746,7 @@ function Servicios() {
       {e.resultados.map(r => {
         const trabajo = e.trabajos.find(t => t.servicio === r.name)
         return (
+          <Stack gap="xs">
           <Row justify="between" align="center">
             <Row gap="sm" align="center">
               <Badge tone={trabajo ? 'warning' : r.up ? 'success' : 'danger'}>
@@ -776,11 +788,13 @@ function Servicios() {
               />
             </Row>
           </Row>
+          {/* Bajo su fila: el panel no tiene cómo hacer scroll hasta lo que se abre. */}
+          <Diagnostico name={r.name} />
+          <ConfigurarServicio name={r.name} />
+          </Stack>
         )
       })}
-      <Diagnostico />
-      <ConfigurarServicio />
-      <AvisoCallout aviso={e.avisoServicios} />
+      <AvisoCallout aviso={e.avisoServicios} seccion="servicios" />
     </Stack>
   )
 }
@@ -877,11 +891,12 @@ export default function Panel() {
         </Callout>
       ) : null}
 
+      {/* Arriba de la lista y no al final, para que se vea sin bajar. */}
+      <AvisoCallout aviso={e.avisoRepos} seccion="repos" />
+
       {data ? (
         <Stack gap="sm">
           {data.filas.map(f => <FilaRepo fila={f} />)}
-          <DetalleRepo />
-          <AvisoCallout aviso={e.avisoRepos} />
         </Stack>
       ) : sinRaiz ? null : (
         <EmptyState
