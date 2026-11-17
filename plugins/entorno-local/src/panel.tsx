@@ -4,7 +4,7 @@ import {
   atom, plugin, read, set, update,
 } from 'orca'
 import type {
-  AjusteServicio, Aviso, Configuracion, EstadoAjuste, EstadoServicios, PlanTraerDev, RamasRepo, RepoDetectado, RepoRow, RepoSnapshot, Trabajo,
+  AjusteServicio, Aviso, Configuracion, ErrorServicio, EstadoAjuste, EstadoServicios, PlanTraerDev, RamasRepo, RepoDetectado, RepoRow, RepoSnapshot, Trabajo,
 } from './protocol'
 import './protocol'
 
@@ -21,6 +21,7 @@ const estado = atom<EstadoServicios>({
   lote: null,
   actualizandoRepos: false,
   revisandoRepos: [],
+  errores: {},
   versionRepos: 0,
   avisoServicios: null,
   avisoRepos: null,
@@ -67,6 +68,7 @@ export function ajusteDesdeBorrador(b: Borrador, d: EstadoAjuste['detectado']): 
 
 async function abrirConfigServicio(name: string) {
   set(diagnostico, null)
+  set(erroresAbiertos, null)
   set(rechazo, null)
   try {
     const estado = await plugin.request('ajuste.get', { name }, { timeoutMs: 60_000 })
@@ -199,6 +201,7 @@ const diagnostico = atom<{ name: string; lineas: string[] | null; copiado: boole
 
 async function verDiagnostico(name: string) {
   set(configServicio, null)
+  set(erroresAbiertos, null)
   set(diagnostico, { name, lineas: null, copiado: false })
   try {
     const { lineas } = await plugin.request('servicio.diagnostico', { name }, { timeoutMs: 60_000 })
@@ -236,6 +239,100 @@ function Diagnostico({ name }: { name: string }) {
             onPress={() => copiarDiagnostico(d.name, d.lineas!)}
           >
             {d.copiado ? 'Copiado' : 'Copiar diagnóstico'}
+          </Button>
+        </Row>
+      </Stack>
+    </Callout>
+  )
+}
+
+/** Los errores abiertos de un servicio; `firma` es la del estado con que se pidieron. */
+const erroresAbiertos = atom<{
+  name: string
+  errores: ErrorServicio[] | null
+  firma: string
+  expandido: number | null
+  copiado: boolean
+} | null>(null)
+
+async function cargarErrores(name: string, firma: string) {
+  try {
+    const { errores } = await plugin.request('errores.get', { name })
+    update(erroresAbiertos, a => (a && a.name === name ? { ...a, errores, firma } : a))
+  } catch {
+    update(erroresAbiertos, a => (a && a.name === name ? { ...a, errores: [], firma } : a))
+  }
+}
+
+function verErrores(name: string) {
+  if (read(erroresAbiertos)?.name === name) return set(erroresAbiertos, null)
+  set(diagnostico, null)
+  set(configServicio, null)
+  const firma = read(estado).errores[name]?.firma ?? ''
+  set(erroresAbiertos, { name, errores: null, firma, expandido: null, copiado: false })
+  void cargarErrores(name, firma)
+}
+
+async function limpiarErrores(name: string) {
+  update(erroresAbiertos, a => (a ? { ...a, errores: [], expandido: null } : a))
+  update(estado, e => {
+    const { [name]: _, ...resto } = e.errores
+    return { ...e, errores: resto }
+  })
+  await plugin.request('errores.limpiar', { name }).catch(() => undefined)
+}
+
+async function copiarErrores(texto: string) {
+  try {
+    await plugin.request('diagnostico.copiar', { texto })
+    update(erroresAbiertos, a => (a ? { ...a, copiado: true } : a))
+  } catch {
+    set(rechazo, 'No se pudo copiar; selecciona el texto y cópialo a mano.')
+  }
+}
+
+const dos = (n: number) => String(n).padStart(2, '0')
+export function horaCorta(at: number): string {
+  const d = new Date(at)
+  return `${dos(d.getHours())}:${dos(d.getMinutes())}:${dos(d.getSeconds())}`
+}
+
+export function encabezadoError(e: ErrorServicio): string {
+  return [horaCorta(e.hora), e.veces > 1 ? `×${e.veces}` : '', e.categoria].filter(Boolean).join(' · ')
+}
+
+function ErroresServicio({ name }: { name: string }) {
+  const a = read(erroresAbiertos)
+  if (!a || a.name !== name) return null
+  const lista = a.errores
+  const expandido = lista?.find(e => e.id === a.expandido) ?? null
+  const paraCopiar = expandido ? expandido.texto : (lista ?? []).map(e => `${encabezadoError(e)}\n${e.texto}`).join('\n\n')
+  return (
+    <Callout tone="warning" title={`${name}: últimos errores en su terminal`}>
+      <Stack gap="sm">
+        {lista === null ? <Spinner label="Leyendo" /> : lista.length === 0 ? (
+          <Text size="sm" muted>Sin errores desde el último arranque.</Text>
+        ) : lista.map(e => (
+          <Stack gap="none">
+            <Text size="xs" muted>{encabezadoError(e)}</Text>
+            <Text size="sm">{e.mensaje}</Text>
+            <Row justify="end">
+              <Button
+                size="xs"
+                variant="ghost"
+                onPress={() => update(erroresAbiertos, x => (x ? { ...x, expandido: x.expandido === e.id ? null : e.id, copiado: false } : x))}
+              >
+                {a.expandido === e.id ? 'Ocultar traza' : 'Ver traza'}
+              </Button>
+            </Row>
+            {a.expandido === e.id ? <CodeView code={e.texto} label={`Traza de ${e.categoria}`} wrap maxHeight="md" /> : null}
+          </Stack>
+        ))}
+        <Row gap="xs" justify="end">
+          <Button size="xs" variant="ghost" onPress={() => set(erroresAbiertos, null)}>Cerrar</Button>
+          <Button size="xs" variant="ghost" disabled={!lista?.length} onPress={() => limpiarErrores(name)}>Limpiar</Button>
+          <Button size="xs" variant="solid" icon="copy" disabled={!lista?.length} onPress={() => copiarErrores(paraCopiar)}>
+            {a.copiado ? 'Copiado' : expandido ? 'Copiar traza' : 'Copiar todo'}
           </Button>
         </Row>
       </Stack>
@@ -394,9 +491,11 @@ export function resumenServicios(e: EstadoServicios): string {
   if (enCurso.length > 0) return enCurso.join(' · ')
   const caidos = e.resultados.filter(r => !r.up).map(r => r.name)
   const arriba = e.resultados.length - caidos.length
+  const conErrores = Object.keys(e.errores).filter(n => !caidos.includes(n))
+  const errores = conErrores.length ? ` · ${conErrores.join(', ')} con errores` : ''
   return caidos.length === 0
-    ? `${arriba}/${e.resultados.length} arriba`
-    : `${arriba}/${e.resultados.length} · ${caidos.join(', ')} ${caidos.length === 1 ? 'caído' : 'caídos'}`
+    ? `${arriba}/${e.resultados.length} arriba${errores}`
+    : `${arriba}/${e.resultados.length} · ${caidos.join(', ')} ${caidos.length === 1 ? 'caído' : 'caídos'}${errores}`
 }
 
 /** La línea que se ve con Repos plegado. */
@@ -439,6 +538,10 @@ async function leerEstado() {
   try {
     const e = await plugin.request('servicios.get', {})
     set(estado, e)
+    // Con la lista abierta, un error nuevo o repetido la vuelve a pedir.
+    const abiertos = read(erroresAbiertos)
+    const firma = abiertos ? e.errores[abiertos.name]?.firma ?? '' : ''
+    if (abiertos && abiertos.errores !== null && firma !== abiertos.firma) void cargarErrores(abiertos.name, firma)
     // Cambió la carpeta raíz en Settings o el worker regeneró el estado: se vuelven a pedir los repos.
     if (e.carpetaRaiz !== raizVista || e.versionRepos !== versionVista) {
       raizVista = e.carpetaRaiz
@@ -755,6 +858,17 @@ function Servicios() {
               <Text size="sm">{r.name}</Text>
             </Row>
             <Row gap="xs" align="center">
+              {e.errores[r.name] ? (
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  tone="warning"
+                  tooltip="Errores en su terminal desde el último arranque"
+                  onPress={() => verErrores(r.name)}
+                >
+                  {e.errores[r.name].total === 1 ? '1 error' : `${e.errores[r.name].total} errores`}
+                </Button>
+              ) : null}
               <IconButton
                 icon="info"
                 label={`Cómo se detectó ${r.name}`}
@@ -789,6 +903,7 @@ function Servicios() {
             </Row>
           </Row>
           {/* Bajo su fila: el panel no tiene cómo hacer scroll hasta lo que se abre. */}
+          <ErroresServicio name={r.name} />
           <Diagnostico name={r.name} />
           <ConfigurarServicio name={r.name} />
           </Stack>

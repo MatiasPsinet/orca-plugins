@@ -16,6 +16,7 @@ import {
 } from './descubrir'
 import type { AjusteServicio, Contenedor } from './descubrir'
 import { armarDiagnostico } from './diagnostico'
+import { LectorErrores, lineasDocker } from './errores'
 import {
   INICIO_COMANDO, carpeta, comandoArranque, comandoMigrar, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
   tituloTerminal,
@@ -28,6 +29,9 @@ const CLI_TIMEOUT_MS = 20_000
 const DOCKER_TIMEOUT_MS = 8_000
 const PROMPT_TIMEOUT_MS = 30_000
 const ARRANQUE_TIMEOUT_MS = 180_000
+/** Buscar la terminal de un servicio por su contenido lee todas las terminales: no más seguido que esto. */
+const BUSQUEDA_TERMINAL_MS = 5 * 60_000
+const PAGINAS_ERRORES = 4
 // Pull + restore + migraciones + build pueden tardar bastante más que un arranque.
 const TRAER_DEV_TIMEOUT_MS = 480_000
 
@@ -92,6 +96,16 @@ async function carpetaPlugin(): Promise<string | null> {
     }
   }
   return null
+}
+
+/** Para `docker logs`, que repite el stderr del contenedor por stderr: hacen falta las dos salidas. */
+function ejecutarConStderr(file: string, args: string[], timeout: number): Promise<{ stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile(file, args, { timeout, windowsHide: true, env: entorno() }, (error, stdout, stderr) => {
+      if (error) return reject(new Error(`${file} ${args.slice(0, 2).join(' ')}: ${String(stderr ?? '').trim().slice(0, 300) || error.message}`))
+      resolve({ stdout: String(stdout ?? ''), stderr: String(stderr ?? '') })
+    })
+  })
 }
 
 function ejecutar(file: string, args: string[], timeout: number): Promise<string> {
@@ -245,6 +259,9 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     lote: lote ? { ...lote } : null,
     actualizandoRepos,
     revisandoRepos: [...revisando.keys()],
+    errores: Object.fromEntries([...lecturas]
+      .filter(([, l]) => l.lector.total > 0)
+      .map(([name, l]) => [name, { total: l.lector.total, firma: l.lector.firma }])),
     versionRepos,
     avisoServicios,
     avisoRepos,
@@ -481,6 +498,98 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return abierta ? { handle: abierta, via: 'contenido' as const, titulo: titulo(abierta) } : null
   }
 
+  /**
+   * Por servicio: de dónde se lee (`term:<handle>` o `docker:<id>`), hasta dónde se leyó y los errores.
+   * Si la fuente cambia (otra terminal, contenedor recreado) se empieza de cero.
+   */
+  const lecturas = new Map<string, {
+    fuente: string
+    cursor: number | null
+    sinCursor: boolean
+    desde: string | null
+    lector: LectorErrores
+  }>()
+  const lecturaDe = (name: string, fuente: string) => {
+    let l = lecturas.get(name)
+    if (!l || l.fuente !== fuente) {
+      l = { fuente, cursor: null, sinCursor: false, desde: null, lector: new LectorErrores() }
+      lecturas.set(name, l)
+    }
+    return l
+  }
+  const ultimaBusqueda = new Map<string, number>()
+  let leyendoErrores = false
+
+  const terminalParaErrores = async (service: Service, terminals: TerminalListada[]) => {
+    const delRepo = terminalDelRepo(terminals, service)
+    if (delRepo) return delRepo
+    const prestada = terminalesPrestadas.get(service.repo)
+    if (prestada && terminals.some(t => t.handle === prestada)) return prestada
+    const anterior = lecturas.get(service.name)?.fuente.replace(/^term:/, '')
+    if (anterior && terminals.some(t => t.handle === anterior)) return anterior
+    if (Date.now() - (ultimaBusqueda.get(service.name) ?? 0) < BUSQUEDA_TERMINAL_MS) return null
+    ultimaBusqueda.set(service.name, Date.now())
+    return buscarTerminalAbierta(terminals, service)
+  }
+
+  /** Solo lo que salió desde la lectura anterior; la primera vez, lo que la terminal conserva. */
+  const leerErroresDe = async (service: Service, terminals: TerminalListada[]) => {
+    const handle = await terminalParaErrores(service, terminals)
+    if (!handle) return void lecturas.delete(service.name)
+    const l = lecturaDe(service.name, `term:${handle}`)
+    // Sin cursores, cada lectura repetiría lo ya leído y contaría los errores dos veces.
+    if (l.sinCursor) return
+    for (let pagina = 0; pagina < PAGINAS_ERRORES; pagina++) {
+      const args = ['terminal', 'read', '--terminal', handle, '--limit', l.cursor === null ? '800' : '500']
+      if (l.cursor !== null) args.push('--cursor', String(l.cursor))
+      const { terminal } = await orcaCli(args) as {
+        terminal?: { tail?: string[]; nextCursor?: number | null; latestCursor?: number; limited?: boolean }
+      }
+      l.lector.agregar(terminal?.tail ?? [])
+      if (terminal?.nextCursor == null) {
+        l.sinCursor = true
+        return
+      }
+      l.cursor = terminal.nextCursor
+      if (!terminal.limited || terminal.nextCursor === terminal.latestCursor) return
+    }
+  }
+
+  /** En Docker los logs no pasan por una terminal: se piden al contenedor, solo lo posterior a la última línea leída. */
+  const leerErroresDocker = async (service: Service) => {
+    const docker = mostrados.find(r => r.carpeta === service.repo)?.docker
+    if (!docker) return void lecturas.delete(service.name)
+    const filtros = ['--filter', `label=com.docker.compose.service=${docker.servicio}`]
+    if (docker.proyecto) filtros.push('--filter', `label=com.docker.compose.project=${docker.proyecto}`)
+    const id = (await ejecutar('docker', ['ps', '-q', ...filtros], DOCKER_TIMEOUT_MS)).split(/\s+/).filter(Boolean)[0]
+    // Detenido: se conservan los errores que tenía, que explican por qué se cayó.
+    if (!id) return
+    const l = lecturaDe(service.name, `docker:${id}`)
+    const args = ['logs', '--timestamps', ...(l.desde ? ['--since', l.desde] : ['--tail', '800']), id]
+    const { stdout, stderr } = await ejecutarConStderr('docker', args, DOCKER_TIMEOUT_MS)
+    const { lineas, hasta } = lineasDocker(stdout, stderr, l.desde)
+    l.lector.agregar(lineas)
+    l.desde = hasta
+  }
+
+  const leerErrores = async () => {
+    if (leyendoErrores || !carpetaRaiz()) return
+    leyendoErrores = true
+    try {
+      for (const name of [...lecturas.keys()]) if (!servicios.some(s => s.name === name)) lecturas.delete(name)
+      const enDocker = servicios.filter(s => s.modo === 'docker')
+      for (const service of enDocker) await leerErroresDocker(service).catch(() => undefined)
+      const locales = servicios.filter(s => s.modo === 'local')
+      if (locales.length === 0) return
+      const { terminals } = await orcaCli(['terminal', 'list']) as { terminals: TerminalListada[] }
+      for (const service of locales) await leerErroresDe(service, terminals).catch(() => undefined)
+    } catch {
+      // Sin la lista de terminales no hay qué leer; se intenta en el próximo ciclo.
+    } finally {
+      leyendoErrores = false
+    }
+  }
+
   /** Corta lo que corre en la terminal del servicio y lanza `comando` ahí, a la vista. */
   const correrEnTerminal = async (service: Service, comandoBase: string, timeoutMs: number) => {
     const id = Date.now().toString(36)
@@ -510,6 +619,8 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   /** Marca el servicio como ocupado (sin aviso de caída) mientras corre `tarea`. */
   const conServicio = async <T>(trabajo: Trabajo, tarea: () => Promise<T>) => {
     corriendo.set(trabajo.servicio, trabajo)
+    // Los errores eran del proceso que se va a detener.
+    lecturas.get(trabajo.servicio)?.lector.limpiar()
     try {
       return await tarea()
     } finally {
@@ -915,6 +1026,12 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return { ok: true, lineas, chocan: [] }
   })
 
+  orca.panels.handle('errores.get', async ({ name }) => ({ errores: lecturas.get(name)?.lector.errores ?? [] }))
+  orca.panels.handle('errores.limpiar', async ({ name }) => {
+    lecturas.get(name)?.lector.limpiar()
+    return { limpiado: true }
+  })
+
   orca.panels.handle('aviso.cerrar', async ({ seccion }) => {
     if (seccion === 'servicios') avisoServicios = null
     else avisoRepos = null
@@ -955,9 +1072,11 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     mtimeEstado = info.mtimeMs
   }
   void raizLista.then(vigilarEstado)
+  void raizLista.then(leerErrores)
   timer = setInterval(() => {
     void refresh()
     void vigilarEstado()
+    void leerErrores()
   }, INTERVAL_MS)
 
   // Se mide desde el último estado escrito, así un Actualizar a mano o un reinicio del worker no la adelantan.

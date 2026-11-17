@@ -81,6 +81,22 @@ export type Lote = { total: number; hechos: number; actual: string }
 
 export type Aviso = { tone: 'success' | 'danger'; lineas: string[] }
 
+/** Un error leído de la terminal de un servicio; los repetidos se juntan en uno con `veces`. */
+export type ErrorServicio = {
+  id: number
+  /** Categoría del log de .NET, «Compilación», «Excepción sin manejar» o «Angular». */
+  categoria: string
+  mensaje: string
+  /** El bloque completo: la línea del log, el mensaje y la traza. */
+  texto: string
+  /** La última vez que apareció. */
+  hora: number
+  veces: number
+}
+
+/** Por servicio con errores: cuántos y una firma que cambia con cada error nuevo. */
+export type ResumenErrores = { total: number; firma: string }
+
 export type EstadoServicios = {
   resultados: ServiceResult[]
   /** Servicios elegidos; distingue "aún verificando" (resultados vacíos) de "no hay ninguno". */
@@ -94,6 +110,8 @@ export type EstadoServicios = {
   actualizandoRepos: boolean
   /** Carpetas que se están revisando solas (tras cambiar de rama); no bloquean al resto. */
   revisandoRepos: string[]
+  /** Por nombre de servicio; solo los que tienen errores. Local: de su terminal; Docker: de `docker logs`. */
+  errores: Record<string, ResumenErrores>
   /** Sube cada vez que se regenera el estado de los repos, para que el panel lo vuelva a pedir. */
   versionRepos: number
   avisoServicios: Aviso | null
@@ -146,5 +164,7 @@ declare module 'orca' {
     /** `stash`: guarda los cambios sin commit antes de cambiar, para recuperarlos al volver. */
     'rama.cambiar': { input: { carpeta: string; rama: string; stash: boolean }; output: CambioRama }
     'aviso.cerrar': { input: { seccion: 'servicios' | 'repos' }; output: { cerrado: boolean } }
+    'errores.get': { input: { name: string }; output: { errores: ErrorServicio[] } }
+    'errores.limpiar': { input: { name: string }; output: { limpiado: boolean } }
   }
 }

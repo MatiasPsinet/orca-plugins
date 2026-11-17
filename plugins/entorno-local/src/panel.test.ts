@@ -46,6 +46,7 @@ const base: EstadoServicios = {
   lote: null,
   actualizandoRepos: false,
   revisandoRepos: [],
+  errores: {},
   versionRepos: 0,
   avisoServicios: null,
   avisoRepos: null,
@@ -54,6 +55,7 @@ const base: EstadoServicios = {
 test('resumen de servicios plegado', () => {
   assert.equal(resumenServicios(base), '2/2 arriba')
   assert.equal(resumenServicios({ ...base, resultados: [base.resultados[0], { name: 'RRHH', up: false, detail: 'no responde' }] }), '1/2 · RRHH caído')
+  assert.equal(resumenServicios({ ...base, errores: { CRM: { total: 3, firma: '1:3:3' } } }), '2/2 arriba · CRM con errores')
   assert.equal(resumenServicios({ ...base, trabajos: [{ servicio: 'CRM', tipo: 'traerDev' }] }), 'Trayendo dev a CRM…')
 })
 
