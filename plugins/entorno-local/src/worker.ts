@@ -191,11 +191,23 @@ export async function checkService(service: Pick<Service, 'name' | 'url'>, fetch
   }
 }
 
+/** Orca rechaza un texto más largo en la barra de estado. */
+export const MAX_TEXTO_BARRA = 64
+
+/** Los caídos que caben en la barra; el resto como «+N» (todos están en el tooltip). */
+function caidosQueCaben(base: string, nombres: string[]): string {
+  for (let n = nombres.length; n > 0; n--) {
+    const resto = nombres.length - n
+    const texto = `${base} · ${nombres.slice(0, n).join(', ')}${resto ? ` +${resto}` : ''}`
+    if (texto.length <= MAX_TEXTO_BARRA) return texto
+  }
+  return `${base} · ${nombres.length} abajo`
+}
+
 export function summarize(results: ServiceResult[]) {
   const down = results.filter(r => !r.up)
-  const text = down.length === 0
-    ? `Servicios ${results.length}/${results.length}`
-    : `Servicios ${results.length - down.length}/${results.length} · ${down.map(r => r.name).join(', ')}`
+  const base = `Servicios ${results.length - down.length}/${results.length}`
+  const text = down.length === 0 ? base : caidosQueCaben(base, down.map(r => r.name))
   const tooltip = results.map(r => `${r.up ? '●' : '○'} ${r.name}: ${r.detail}`).join('\n')
   return { text, tone: down.length === 0 ? 'success' as const : 'danger' as const, tooltip }
 }
@@ -1061,7 +1073,9 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     })
     return { iniciado: true }
   })
-  void refresh()
+  // Un rechazo sin manejar termina el worker y Orca lo marca como caído: se registra y se sigue.
+  const refrescar = () => void refresh().catch(error => console.error(`Falló la verificación: ${mensaje(error)}`))
+  refrescar()
   // El estado también lo escribe la automatización de Orca (o el script a mano): si cambió, el panel recarga.
   let mtimeEstado: number | null = null
   const vigilarEstado = async () => {
@@ -1074,7 +1088,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   void raizLista.then(vigilarEstado)
   void raizLista.then(leerErrores)
   timer = setInterval(() => {
-    void refresh()
+    refrescar()
     void vigilarEstado()
     void leerErrores()
   }, INTERVAL_MS)
