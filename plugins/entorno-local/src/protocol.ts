@@ -74,7 +74,12 @@ export type EstadoAjuste = {
 }
 
 /** Un servicio que el worker está reiniciando, al que le está trayendo dev o aplicando migraciones. */
-export type Trabajo = { servicio: string; tipo: 'relanzar' | 'traerDev' | 'migrar' }
+export type Trabajo = {
+  servicio: string
+  tipo: 'relanzar' | 'traerDev' | 'migrar'
+  /** Relanzar un servicio que estaba abajo: el panel lo nombra «Iniciando», no «Reiniciando». */
+  estabaAbajo?: boolean
+}
 
 /** Traer dev de uno o varios repos, en secuencia. */
 export type Lote = { total: number; hechos: number; actual: string }

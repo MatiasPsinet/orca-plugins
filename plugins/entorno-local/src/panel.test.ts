@@ -71,9 +71,18 @@ test('resumen de ramas: solo nombra los repos fuera de dev', () => {
 })
 
 test('migraciones: texto de los trabajos y pasos a mostrar', () => {
-  assert.equal(textoTrabajo('migrar'), 'Migrando')
+  assert.equal(textoTrabajo({ tipo: 'migrar' }), 'Migrando')
   assert.equal(resumenServicios({ ...base, trabajos: [{ servicio: 'CRM', tipo: 'migrar' }] }), 'Migrando CRM…')
   assert.ok(pasosMigrar('CRM', 2).startsWith('2 migraciones pendientes en tu BD de CRM.'))
+})
+
+test('relanzar se nombra según si el servicio estaba abajo', () => {
+  assert.equal(textoTrabajo({ tipo: 'relanzar', estabaAbajo: true }), 'Iniciando')
+  assert.equal(textoTrabajo({ tipo: 'relanzar', estabaAbajo: false }), 'Reiniciando')
+  assert.equal(
+    resumenServicios({ ...base, trabajos: [{ servicio: 'CRM', tipo: 'relanzar', estabaAbajo: true }] }),
+    'Iniciando CRM…',
+  )
 })
 
 test('resumen de repos plegado', () => {

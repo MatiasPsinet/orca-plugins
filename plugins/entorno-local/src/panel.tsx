@@ -379,8 +379,8 @@ export function valores(f: RepoRow): Valor[] {
 }
 
 /** Cómo se nombra en el panel lo que el worker está haciendo con un servicio. */
-export const textoTrabajo = (t: Trabajo['tipo']) =>
-  t === 'traerDev' ? 'Trayendo dev' : t === 'migrar' ? 'Migrando' : 'Relanzando'
+export const textoTrabajo = (t: Pick<Trabajo, 'tipo' | 'estabaAbajo'>) =>
+  t.tipo === 'traerDev' ? 'Trayendo dev' : t.tipo === 'migrar' ? 'Migrando' : t.estabaAbajo ? 'Iniciando' : 'Reiniciando'
 
 /** Los pasos que corre «Aplicar migraciones», para mostrarlos antes de presionarlo. */
 export function pasosMigrar(repo: string, n: number): string {
@@ -487,7 +487,7 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
 export function resumenServicios(e: EstadoServicios): string {
   if (e.totalServicios === 0) return 'ninguno elegido'
   if (e.resultados.length === 0) return 'Verificando…'
-  const enCurso = e.trabajos.map(t => `${t.tipo === 'traerDev' ? 'Trayendo dev a' : textoTrabajo(t.tipo)} ${t.servicio}…`)
+  const enCurso = e.trabajos.map(t => `${t.tipo === 'traerDev' ? 'Trayendo dev a' : textoTrabajo(t)} ${t.servicio}…`)
   if (enCurso.length > 0) return enCurso.join(' · ')
   const caidos = e.resultados.filter(r => !r.up).map(r => r.name)
   const arriba = e.resultados.length - caidos.length
@@ -853,7 +853,7 @@ function Servicios() {
           <Row justify="between" align="center">
             <Row gap="sm" align="center">
               <Badge tone={trabajo ? 'warning' : r.up ? 'success' : 'danger'}>
-                {trabajo ? textoTrabajo(trabajo.tipo) : r.up ? 'Arriba' : 'Caído'}
+                {trabajo ? textoTrabajo(trabajo) : r.up ? 'Arriba' : 'Caído'}
               </Badge>
               <Text size="sm">{r.name}</Text>
             </Row>
@@ -887,13 +887,13 @@ function Servicios() {
                 onPress={() => abrirConfigServicio(r.name)}
               />
               <IconButton
-                icon="refresh"
-                label={`Relanzar ${r.name}`}
+                icon={r.up ? 'refresh' : 'play'}
+                label={`${r.up ? 'Reiniciar' : 'Iniciar'} ${r.name}`}
                 tooltip={trabajo?.tipo === 'traerDev'
                   ? `${r.name} está trayendo dev; espera a que termine`
                   : trabajo?.tipo === 'migrar' ? `${r.name} está aplicando migraciones; espera a que termine`
-                  : trabajo ? `${r.name} se está relanzando`
-                    : `${r.up ? 'Reiniciar' : 'Levantar'} ${r.name} en su terminal\n/health: ${r.detail}`}
+                  : trabajo ? `${r.name} se está ${trabajo.estabaAbajo ? 'iniciando' : 'reiniciando'}`
+                    : `${r.up ? 'Reiniciar' : 'Iniciar'} servicio ${r.name} en su terminal\n/health: ${r.detail}`}
                 size="sm"
                 variant="ghost"
                 tone={r.up ? 'neutral' : 'danger'}

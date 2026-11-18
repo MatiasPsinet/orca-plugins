@@ -838,7 +838,8 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     if (corriendo.has(name)) return { iniciado: false, detalle: `${name} ya está ocupado` }
 
     avisoServicios = null
-    void conServicio({ servicio: name, tipo: 'relanzar' }, async () => {
+    const estabaAbajo = !ultimos.find(u => u.name === name)?.up
+    void conServicio({ servicio: name, tipo: 'relanzar', estabaAbajo }, async () => {
       try {
         const actual = (await servicioActual(service.repo)) ?? service
         const r = await correrEnTerminal(actual, comandoArranque(actual), ARRANQUE_TIMEOUT_MS)
