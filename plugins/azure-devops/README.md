@@ -3,8 +3,8 @@
 Un panel (ícono de bandera) con tus pull requests y el sprint de Azure DevOps en la misma pantalla, cada
 uno en una sección plegable, con un solo Personal Access Token de solo lectura:
 
-- **Mis PR**: tus pull requests activos, sus comentarios sin resolver y los PR que están antes que el
-  tuyo.
+- **Mis PR**: tus pull requests activos, el estado de su build validation, sus comentarios sin resolver
+  y los PR que están antes que el tuyo.
 - **Sprint**: los work items del sprint, historias (Product Backlog Item) y bugs, filtrados para ver lo
   tuyo y lo que está sin asignar.
 
@@ -51,13 +51,15 @@ largo, sigue en la línea de abajo), y debajo `#id · estado (cuánto lleva en �
 **Filtros.** La sección "Filtros" está plegada por defecto y muestra un resumen debajo
 (`📖🐞🔍 · Mías + Sin asignar · Todos los estados`). Adentro:
 
-- **Tipo:** User Story, Bug y Spike, todos activos por defecto. "User Story" incluye los Product Backlog
-  Item, que es como se llaman las historias en el proceso Scrum del proyecto.
+- **Tipo:** User Story, Bug y Spike, con su cantidad entre paréntesis (`Bug (3)`), todos activos por
+  defecto. "User Story" incluye los Product Backlog Item, que es como se llaman las historias en el
+  proceso Scrum del proyecto.
 - **Asignación:** Mías, Sin asignar y Otros, con su cantidad entre paréntesis; por defecto Mías + Sin
   asignar. "Mías" sale de la identidad del token.
 - **Estado:** selección múltiple con la cantidad de cada uno (`Testing (4)`) y "Todos" (por defecto).
-- **Ordenar por:** número (por defecto), última modificación (lo más reciente primero), estado,
-  asignado ("Sin asignar" al final), título o tipo. Si no es por número, el resumen lo muestra
+- **Ordenar por:** número (por defecto), cambio de estado (el que entró a su estado más recientemente
+  primero, el mismo tiempo que se ve en cada item), última modificación (cualquier edición, también las
+  masivas; lo más reciente primero), estado, asignado ("Sin asignar" al final), título o tipo. Si no es por número, el resumen lo muestra
   (`↕ Última modificación`).
 - **Sprint:** por defecto sigue el sprint actual; si eliges otro, queda fijo hasta que vuelvas a
   "Seguir el sprint actual".
@@ -83,6 +85,13 @@ comentarios abiertos.
   tuyo, del más antiguo al más nuevo. Cuentan también los tuyos anteriores (aparecen como `Yo`). Si se
   mergean primero, el tuyo puede quedar con conflictos.
 - Si el PR es borrador o ya tiene conflictos con su rama destino.
+- **Build validation**: una línea por cada pipeline que exigen las políticas de la rama, con su estado:
+  `⏸️ pendiente`, `🔄 en curso`, `✅ exitoso`, `❌ falló` o `⌛ expirado` (pasó, pero la rama destino
+  cambió y hay que volver a correrlo); los que no bloquean el merge dicen `opcional`. Los fallidos van
+  primero y en rojo, y el nombre del pipeline es un link a su ejecución en Azure DevOps. El resumen de
+  la sección suma `❌ 1 build fallido` si alguno obligatorio falló. Usa el mismo permiso **Code → Read**;
+  si aun así Azure no deja leerlo, el PR se muestra igual con `⚠️ No se pudo leer el build validation`
+  y el motivo.
 
 Al hacer clic en el número de un PR (o de uno de la cola, `↳ #805 · Ana · 1 d`) se abre en el
 navegador. Se actualiza junto con el sprint: al
@@ -125,7 +134,11 @@ de una vez qué permisos le faltan.
 
 Endpoints (Basic auth con usuario vacío): `connectionData`, `projects/{p}` (equipo por defecto),
 `projects/{p}/teams`, `{team}/_apis/work/teamsettings/iterations`, `wit/wiql` (ids del sprint por
-`IterationPath`), `wit/workitemsbatch`, `git/pullrequests` y `git/repositories/{r}/pullRequests/{id}/threads`.
+`IterationPath`), `wit/workitemsbatch`, `git/pullrequests`, `git/repositories/{r}/pullRequests/{id}/threads`
+y `policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/{projectId}/{id}` (build validation:
+de las evaluaciones solo se usan las de tipo Build, con `context.buildId` para el link). Este último pide
+el scope `vso.code` (Code → Read), el mismo que los PR; no se usa `pullRequests/{id}/statuses`
+(pide `vso.code_status`) ni la API de builds (pide **Build → Read**), para no exigir permisos nuevos.
 
 Los filtros son atoms con `persist: 'plugin'`. No se usa `persist: 'storage'` porque en Orca 1.4.251
 un atom así solo conservaba su primera escritura.

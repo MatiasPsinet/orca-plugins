@@ -76,6 +76,32 @@ test('el número de mi PR y el de uno de la cola son links que los abren en el n
   assert.deepEqual(panel.refusals, [])
 })
 
+test('el build validation fallido dice qué pipeline falló y abre su ejecución', async () => {
+  const URL_BUILD = 'https://dev.azure.com/org/P/_build/results?buildId=4521'
+  const conBuild: PrMio = {
+    ...mio,
+    builds: [
+      { nombre: 'CI-Module-CRM', estado: 'fallido', obligatorio: true, url: URL_BUILD },
+      { nombre: 'Lint', estado: 'en-curso', obligatorio: false, url: null }
+    ]
+  }
+  const host = mockHost({ requests: { 'prs.get': () => estado({ mios: [conBuild] }) } })
+  panel = await mount(panelModule, { host })
+  assert.ok(panel.find({ type: 'Text', text: /^❌ CI-Module-CRM · falló$/ }))
+  assert.ok(panel.find({ type: 'Text', text: /^🔄 Lint · en curso · opcional$/ }))
+  assert.ok(panel.find({ type: 'Text', text: /❌ 1 build fallido/ }))
+  await panel.press({ type: 'Link', text: 'CI-Module-CRM' })
+  assert.deepEqual((host.callsOf('shell.openExternal') as { url: string }[]).map((c) => c.url), [URL_BUILD])
+  assert.deepEqual(panel.refusals, [])
+})
+
+test('si no se pudo leer el build validation lo avisa sin ocultar el PR', async () => {
+  const host = mockHost({ requests: { 'prs.get': () => estado({ mios: [{ ...mio, builds: [], errorBuilds: 'Sin permisos en Azure DevOps (403)' }] }) } })
+  panel = await mount(panelModule, { host })
+  assert.ok(panel.find({ type: 'Text', text: /^#7 · / }))
+  assert.ok(panel.find({ type: 'Text', text: /^⚠️ No se pudo leer el build validation: Sin permisos/ }))
+})
+
 test('Borrar token desde el encabezado vuelve al formulario', async () => {
   let borrado = false
   const host = mockHost({

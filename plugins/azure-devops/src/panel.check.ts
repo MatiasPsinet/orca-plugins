@@ -45,7 +45,25 @@ const prs = (e: Partial<EstadoPrs> = {}): EstadoPrs => ({
       conflictos: true,
       url: `${GIT}/Module-CRM/pullrequest/812`,
       cola: [{ id: 805, titulo: 'Ajustes de clientes', autor: 'Ana Pérez', creado: Date.now() - 86_400_000, url: `${GIT}/Module-CRM/pullrequest/805` }],
-      pendientes: [{ autor: 'Ana Pérez', extracto: 'Falta un test para el caso sin RUT', respuestas: 1, ultimoEn: Date.now() - 600_000 }]
+      pendientes: [{ autor: 'Ana Pérez', extracto: 'Falta un test para el caso sin RUT', respuestas: 1, ultimoEn: Date.now() - 600_000 }],
+      builds: [
+        { nombre: 'CI-Module-CRM', estado: 'fallido', obligatorio: true, url: 'https://dev.azure.com/psinet-ti/Psinet-core-app/_build/results?buildId=4521' },
+        { nombre: 'Lint', estado: 'exitoso', obligatorio: false, url: 'https://dev.azure.com/psinet-ti/Psinet-core-app/_build/results?buildId=4520' }
+      ]
+    },
+    {
+      id: 815,
+      repo: 'Angular-Frontend',
+      titulo: 'Filtro por fecha en historial',
+      origen: 'HU-701',
+      destino: 'dev',
+      creado: Date.now() - 40 * 60_000,
+      borrador: false,
+      conflictos: false,
+      url: `${GIT}/Angular-Frontend/pullrequest/815`,
+      cola: [],
+      pendientes: [],
+      builds: [{ nombre: 'CI-Angular-Frontend', estado: 'en-curso', obligatorio: true, url: 'https://dev.azure.com/psinet-ti/Psinet-core-app/_build/results?buildId=4530' }]
     }
   ],
   ...e
