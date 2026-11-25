@@ -236,6 +236,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   const servicioPorNombre = (name: string) => servicios.find(s => s.name === name)
 
   const refresh = async () => {
+    await redetectarModos().catch(error => console.error(`Falló la detección de Docker: ${mensaje(error)}`))
     if (servicios.length === 0) {
       await orca.host.call('statusBar.update', {
         id: STATUS_ID, text: 'Servicios –', tone: 'neutral', tooltip: 'Sin servicios elegidos en el panel Repos',
@@ -293,14 +294,15 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
    * dicen de qué compose salieron). Se pregunta a Docker y no a `docker compose ps`, que falla si al
    * .env le falta una variable obligatoria. Sin Docker o con el daemon apagado, no hay ninguno.
    */
-  const leerDocker = async (): Promise<Contenedor[]> => {
+  /** null si Docker no respondió: no es lo mismo que no tener contenedores. */
+  const leerDocker = async (): Promise<Contenedor[] | null> => {
     try {
       const ids = (await ejecutar('docker', ['ps', '-a', '-q', '--filter', 'label=com.docker.compose.service'], DOCKER_TIMEOUT_MS))
         .split(/\s+/).filter(Boolean)
       if (ids.length === 0) return []
       return leerContenedores(await ejecutar('docker', ['inspect', '--format', FORMATO_INSPECT, ...ids], DOCKER_TIMEOUT_MS))
     } catch {
-      return []
+      return null
     }
   }
 
@@ -327,12 +329,42 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     }))
   }
 
+  /** Los repos tal como salen de sus archivos, sin Docker: cada detección de modo parte de aquí. */
+  let base: RepoDetectado[] = []
+  /** Docker no respondió la última vez que se le preguntó; el sondeo vuelve a intentarlo. */
+  let dockerPendiente = false
+
+  const conModos = async (repos: RepoDetectado[], contenedores: Contenedor[]) =>
+    (await Promise.all(repos.map(r => conModoReal(r, contenedores)))).sort((a, b) => a.nombre.localeCompare(b.nombre))
+
   const descubrir = async (raiz: string) => {
     const carpetas = await readdir(raiz).catch(() => [] as string[])
-    const repos = (await Promise.all(carpetas.map(c => detectar(c, archivosDe(raiz))))).filter((r): r is RepoDetectado => r !== null)
+    base = (await Promise.all(carpetas.map(c => detectar(c, archivosDe(raiz))))).filter((r): r is RepoDetectado => r !== null)
     const contenedores = await leerDocker()
-    const conModo = await Promise.all(repos.map(r => conModoReal(r, contenedores)))
-    return conModo.sort((a, b) => a.nombre.localeCompare(b.nombre))
+    dockerPendiente = contenedores === null
+    return conModos(base, contenedores ?? [])
+  }
+
+  /**
+   * Si Docker no respondió al arrancar (Docker Desktop levantando, consulta lenta), los servicios quedan
+   * con el puerto del compose del repo o de launchSettings, que puede no ser el del contenedor real.
+   * Mientras eso pase o haya alguno abajo, se vuelve a preguntar en cada sondeo.
+   */
+  const redetectarModos = async () => {
+    if (base.length === 0 || corriendo.size > 0 || lote) return
+    if (!dockerPendiente && ultimos.length > 0 && ultimos.every(r => r.up)) return
+    const contenedores = await leerDocker()
+    if (contenedores === null) {
+      dockerPendiente = true
+      return
+    }
+    dockerPendiente = false
+    const nuevos = await conModos(base, contenedores)
+    const antes = JSON.stringify(servicios)
+    detectados = nuevos
+    mostrados = mostrados.map(m => nuevos.find(n => n.carpeta === m.carpeta) ?? m)
+    armarServicios()
+    if (JSON.stringify(servicios) !== antes) versionRepos++
   }
 
   const armarServicios = () => {
@@ -341,9 +373,11 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
 
   /** Antes de actuar se vuelve a preguntar el modo: pudo pasar de Docker a dotnet run o al revés. */
   const servicioActual = async (carpetaRepo: string): Promise<Service | undefined> => {
-    const i = mostrados.findIndex(r => r.carpeta === carpetaRepo)
-    if (i >= 0) {
-      const repo = await conModoReal(mostrados[i], await leerDocker())
+    const original = base.find(r => r.carpeta === carpetaRepo)
+    const contenedores = original ? await leerDocker() : null
+    // Si Docker no responde, se actúa con lo último que se supo en vez de suponer que no hay contenedores.
+    if (original && contenedores) {
+      const repo = await conModoReal(original, contenedores)
       mostrados = mostrados.map(r => (r.carpeta === carpetaRepo ? repo : r))
       detectados = detectados.map(r => (r.carpeta === carpetaRepo ? repo : r))
       armarServicios()
@@ -359,6 +393,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     ajustesServicio = leerAjustes(ajustes.ajustesServicio)
     revisionReposMs = leerRevisionRepos(ajustes.revisionRepos)
     problemaRaiz = null
+    if (!valor) base = []
     detectados = valor ? await descubrir(valor) : []
     if (valor && detectados.length === 0) {
       problemaRaiz = `No encontré repos git en "${valor}". Revisa la carpeta raíz en Settings.`
@@ -741,12 +776,14 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   /** Lo mismo que el plugin usaría al actuar, pero solo para mostrarlo: no corre nada en las terminales. */
   orca.panels.handle('servicio.diagnostico', async ({ name }) => {
     await raizLista
-    const service = servicioPorNombre(name)
+    const elegido = servicioPorNombre(name)
+    // Se vuelve a detectar para que el puerto y los comandos coincidan con los contenedores de ahora.
+    const service = elegido ? await servicioActual(elegido.repo) : undefined
     const repo = mostrados.find(r => r.carpeta === service?.repo)
     if (!service || !repo || !repo.tipo) return { lineas: [`${name}: no es un servicio elegido.`] }
 
     const original = await detectar(repo.carpeta, archivosDe(carpetaRaiz()))
-    const c = contenedorDeRepo(repo, await leerDocker())
+    const c = contenedorDeRepo(repo, (await leerDocker()) ?? [])
     const localResponde = !!(c && !c.corriendo && repo.local)
       && (await checkService({ name, url: `http://localhost:${repo.local}${repo.tipo === 'dotnet' ? '/health' : '/'}` }, fetcher)).up
     const health = await checkService(service, fetcher)
@@ -791,7 +828,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   const detectadoSinAjuste = async (carpetaRepo: string) => {
     const original = await detectar(carpetaRepo, archivosDe(carpetaRaiz()))
     if (!original?.tipo) return null
-    const repo = await conModoDetectado(original, await leerDocker())
+    const repo = await conModoDetectado(original, (await leerDocker()) ?? [])
     const s = servicioDe(repo)
     return s ? { modo: s.modo, puerto: s.port, health: new URL(s.url).pathname, arranque: s.run } : null
   }
@@ -820,8 +857,11 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
   })
 
   orca.panels.handle('diagnostico.copiar', async ({ texto }) => {
-    // El panel no tiene portapapeles; Set-Clipboard recibe el texto como argumento, sin pasar por el shell.
-    await ejecutar('pwsh', ['-NoProfile', '-Command', '& { Set-Clipboard -Value $args[0] }', texto], CLI_TIMEOUT_MS)
+    // El panel no tiene portapapeles. pwsh -Command junta los argumentos sueltos con el script y los
+    // interpreta como código (solo llegaba la primera línea), así que el texto va en base64.
+    const base64 = btoa(Array.from(new TextEncoder().encode(texto), b => String.fromCharCode(b)).join(''))
+    const script = `Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${base64}')))`
+    await ejecutar('pwsh', ['-NoProfile', '-Command', script], CLI_TIMEOUT_MS)
     return { copiado: true }
   })
 
