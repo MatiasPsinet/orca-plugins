@@ -5,7 +5,7 @@ import {
   Button, Callout, EmptyState, Link, Row, Separator, Spinner, Stack, Text,
   atom, plugin, read, set, shell, update,
 } from 'orca'
-import type { EstadoPrs, PrMio } from './protocol'
+import type { Build, EstadoBuild, EstadoPrs, PrMio } from './protocol'
 import './protocol'
 import { CARGANDO, ERROR_CARGA, hace } from './texto'
 
@@ -109,6 +109,45 @@ export function estadoPr(pr: PrMio): string {
     .join(' · ')
 }
 
+const BUILD: Record<EstadoBuild, { icono: string; texto: string }> = {
+  pendiente: { icono: '⏸️', texto: 'pendiente' },
+  'en-curso': { icono: '🔄', texto: 'en curso' },
+  exitoso: { icono: '✅', texto: 'exitoso' },
+  fallido: { icono: '❌', texto: 'falló' },
+  expirado: { icono: '⌛', texto: 'expirado, hay que volver a correrlo' },
+}
+
+/** Lo que va después del nombre del pipeline: `falló`, `en curso · opcional`… */
+export function estadoBuild(b: Build): string {
+  return `${BUILD[b.estado].texto}${b.obligatorio ? '' : ' · opcional'}`
+}
+
+/** Cuántos de mis PR tienen un build obligatorio fallido. */
+const conBuildFallido = (mios: PrMio[]) =>
+  mios.filter(pr => pr.builds?.some(b => b.estado === 'fallido' && b.obligatorio)).length
+
+/** El build validation del PR: una línea por pipeline, con el nombre como link a su ejecución. */
+function BuildsPr({ pr }: { pr: PrMio }) {
+  const builds = pr.builds ?? []
+  if (!builds.length && !pr.errorBuilds) return null
+  return (
+    <Stack gap="none" align="start">
+      {builds.map((b, i) => (
+        <Text key={`${i}-${b.nombre}`} size="xs" muted={b.estado === 'exitoso'} tone={b.estado === 'fallido' ? 'danger' : undefined}>
+          {`${BUILD[b.estado].icono} `}
+          {b.url ? <Link onPress={() => abrir(b.url!)}>{b.nombre}</Link> : b.nombre}
+          {` · ${estadoBuild(b)}`}
+        </Text>
+      ))}
+      {pr.errorBuilds ? (
+        <Text size="xs" muted>
+          {`⚠️ No se pudo leer el build validation: ${pr.errorBuilds}`}
+        </Text>
+      ) : null}
+    </Stack>
+  )
+}
+
 /**
  * Un PR, con la misma forma que un work item del sprint: el título completo arriba y debajo una línea
  * cuyo número es el link que lo abre.
@@ -143,6 +182,7 @@ function FilaPr({ pr }: { pr: PrMio }) {
           </Button>
         ) : null}
       </Row>
+      <BuildsPr pr={pr} />
       {abierto && n ? (
         <Stack gap="xs" align="start">
           {pr.pendientes.map((h) => (
@@ -193,12 +233,14 @@ export function prsSummary(): string {
   if (e.estado !== 'ok') return ''
   const comentarios = e.mios.reduce((n, pr) => n + pr.pendientes.length, 0)
   const conflictos = e.mios.filter(pr => pr.conflictos).length
+  const fallidos = conBuildFallido(e.mios)
   const partes = e.mios.length === 0
     ? ['Ninguno activo']
     : [
         `${e.mios.length} ${e.mios.length === 1 ? 'activo' : 'activos'}`,
         ...(comentarios ? [`💬 ${comentarios}`] : []),
         ...(conflictos ? [`⚠️ ${conflictos} ${conflictos === 1 ? 'conflicto' : 'conflictos'}`] : []),
+        ...(fallidos ? [`❌ ${fallidos} ${fallidos === 1 ? 'build fallido' : 'builds fallidos'}`] : []),
       ]
   return partes.join(' · ')
 }

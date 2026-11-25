@@ -75,6 +75,22 @@ export type PrAjeno = { id: number; titulo: string; autor: string; creado: numbe
 /** Un hilo de comentarios sin resolver. */
 export type Hilo = { autor: string; extracto: string; respuestas: number; ultimoEn: number | null }
 
+/**
+ * Una política de build validation del PR. pendiente: aún no corre (o hay que volver a encolarla);
+ * expirado: el build pasó pero quedó viejo (cambió la rama destino) y hay que volver a correrlo.
+ */
+export type EstadoBuild = 'pendiente' | 'en-curso' | 'exitoso' | 'fallido' | 'expirado'
+
+export type Build = {
+  /** El nombre del pipeline (o el que le dieron a la política). */
+  nombre: string
+  estado: EstadoBuild
+  /** Si bloquea el merge (política requerida) o es opcional. */
+  obligatorio: boolean
+  /** La ejecución en Azure DevOps; null si todavía no hay una. */
+  url: string | null
+}
+
 export type PrMio = {
   id: number
   repo: string
@@ -87,6 +103,10 @@ export type PrMio = {
   url: string
   cola: PrAjeno[]
   pendientes: Hilo[]
+  /** Build validation del PR; vacío si no tiene. Opcional: un worker anterior no lo manda. */
+  builds?: Build[]
+  /** Por qué no se pudo leer el build validation (el resto del PR sí se muestra). */
+  errorBuilds?: string | null
 }
 
 export type EstadoPrs = {

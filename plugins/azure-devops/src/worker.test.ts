@@ -63,6 +63,19 @@ function happyAzure(url: string, method: string): Route {
     }
   if (url.includes('/pullRequests/20/threads'))
     return { body: { value: [{ status: 'active', comments: [{ author: { displayName: 'Ana' }, content: 'Falta un test', commentType: 'text' }] }] } }
+  if (url.includes('/_apis/policy/evaluations?'))
+    return {
+      body: {
+        value: [
+          {
+            status: 'rejected',
+            configuration: { isEnabled: true, isBlocking: true, type: { id: '0609b952-1397-4640-95ec-e00a01b2c241', displayName: 'Build' }, settings: { buildDefinitionId: 3, displayName: null } },
+            context: { buildId: 4521, buildDefinitionName: 'CI-Module-CRM' }
+          },
+          { status: 'approved', configuration: { isEnabled: true, isBlocking: true, type: { id: 'fa4e907d-c16b-4a4c-9dfa-4906e5d171dd', displayName: 'Minimum number of reviewers' } } }
+        ]
+      }
+    }
   return { status: 404, body: { message: `ruta no simulada: ${url}` } }
 }
 
@@ -75,7 +88,7 @@ function pr(id: number, autor: string, creado: string) {
     sourceRefName: `refs/heads/HU-${id}`,
     targetRefName: 'refs/heads/dev',
     createdBy: { id: autor, displayName: autor === 'me-id' ? 'Yo' : 'Otra' },
-    repository: { id: 'repo-1', name: 'Module CRM' }
+    repository: { id: 'repo-1', name: 'Module CRM', project: { id: 'proj-1' } }
   }
 }
 
@@ -236,6 +249,34 @@ test('los PR: solo los míos, con su cola y sus comentarios sin resolver', async
   assert.equal(prs.mios[0].url, 'https://dev.azure.com/psinet-ti/Psinet-core-app/_git/Module%20CRM/pullrequest/20')
   assert.ok(calls.every((c) => c.auth === `Basic ${btoa(':pat')}`))
   assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('los PR traen su build validation desde las evaluaciones de políticas', async () => {
+  fakeAzure(happyAzure)
+  const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' } }) })
+  const [mio] = (await prsListos(worker)).mios
+  assert.deepEqual(mio.builds, [
+    { nombre: 'CI-Module-CRM', estado: 'fallido', obligatorio: true, url: 'https://dev.azure.com/psinet-ti/Psinet-core-app/_build/results?buildId=4521' }
+  ])
+  assert.equal(mio.errorBuilds, null)
+  const evaluaciones = calls.find((c) => c.url.includes('/_apis/policy/evaluations?'))
+  assert.ok(evaluaciones)
+  assert.equal(
+    new URL(evaluaciones.url).searchParams.get('artifactId'),
+    'vstfs:///CodeReview/CodeReviewId/proj-1/20'
+  )
+  await worker.deactivate()
+})
+
+test('si no se puede leer el build validation, los PR se muestran igual con el motivo', async () => {
+  fakeAzure((url, method) => (url.includes('/_apis/policy/') ? { status: 403, body: { message: 'TF401027' } } : happyAzure(url, method)))
+  const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' } }) })
+  const prs = await prsListos(worker)
+  assert.equal(prs.estado, 'ok')
+  assert.deepEqual(prs.mios[0].builds, [])
+  assert.match(prs.mios[0].errorBuilds ?? '', /403/)
+  assert.deepEqual(prs.mios[0].pendientes.map((h) => h.autor), ['Ana'])
   await worker.deactivate()
 })
 
