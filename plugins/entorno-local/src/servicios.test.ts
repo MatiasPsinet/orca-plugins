@@ -3,8 +3,8 @@ import { fijarRaiz } from './repos'
 import { conModo } from './descubrir'
 import type { RepoDetectado } from './protocol'
 import {
-  carpeta, comandoArranque, comandoMigrar, comandoTraerDev, encadenar, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
-  tituloTerminal,
+  carpeta, comandoArranque, comandoMigrar, comandoTraerDev, elegirTerminalDelRepo, encadenar, enPrompt, esTerminalDelServicio, leerMarca, marcaFin,
+  panelesDelLayout, servicioDe, terminalDelRepo, tituloTerminal,
   ultimoError,
 } from './servicios'
 
@@ -86,6 +86,44 @@ test('ubica la terminal del repo aunque cambien barras y mayúsculas', () => {
 
 test('sin terminal en el repo devuelve null', () => {
   assert.equal(terminalDelRepo([{ handle: 'chat', worktreePath: 'C:\\Users\\usuario\\Dev' }], crm), null)
+})
+
+test('la terminal del repo nunca es la de un agente abierto en ese workspace', () => {
+  assert.equal(terminalDelRepo([
+    { handle: 'agente', worktreePath: 'C:/Users/usuario/Dev/Module-CRM', agentIdentity: 'claude' },
+    { handle: 'crm', worktreePath: 'C:/Users/usuario/Dev/Module-CRM' },
+  ], crm), 'crm')
+})
+
+// Misma forma que `terminal list --include-visual-layouts --json`.
+const layout = [{
+  worktreePath: 'C:/Users/usuario/Dev/Module-CRM',
+  root: {
+    type: 'group',
+    tabs: [
+      { tabId: 'a', title: 'Claude', panes: { type: 'terminal', handle: 'agente', title: 'Claude', connected: true } },
+      { tabId: 'b', title: 'CRM · :5103', panes: { type: 'split', children: [{ type: 'terminal', handle: 'guardada', title: 'pwsh.exe', connected: false }] } },
+    ],
+  },
+}]
+
+test('lee los paneles del layout con el título de su pestaña', () => {
+  assert.deepEqual(panelesDelLayout(layout).map(p => `${p.handle}:${p.tabTitle}:${p.connected}`), ['agente:Claude:true', 'guardada:CRM · :5103:false'])
+})
+
+test('usa la pestaña guardada del repo aunque no esté viva, y nunca la del agente', () => {
+  const vivas = [{ handle: 'agente', worktreePath: 'C:/Users/usuario/Dev/Module-CRM', agentIdentity: 'claude' }]
+  assert.equal(elegirTerminalDelRepo(vivas, panelesDelLayout(layout), crm), 'guardada')
+  assert.equal(elegirTerminalDelRepo(vivas, [], crm), null)
+})
+
+test('entre varias, prefiere la que lleva el título del servicio', () => {
+  const vivas = [
+    { handle: 'otra', worktreePath: 'C:/Users/usuario/Dev/Module-CRM', title: 'Terminal 2' },
+    { handle: 'servicio', worktreePath: 'C:/Users/usuario/Dev/Module-CRM', title: 'CRM · :5103' },
+  ]
+  assert.equal(elegirTerminalDelRepo(vivas, [], crm), 'servicio')
+  assert.equal(elegirTerminalDelRepo([vivas[0]], [], crm), 'otra')
 })
 
 test('detecta el prompt de PowerShell al final', () => {

@@ -137,9 +137,41 @@ export function esTerminalDelServicio(lineas: string[], service: Service): boole
   return lineas.some(l => anuncia.test(l) || prompt.test(l.trim()))
 }
 
+/** La terminal del workspace del repo; nunca la de un agente abierto ahí. */
 export function terminalDelRepo(terminales: TerminalListada[], service: Service): string | null {
   const objetivo = normalizar(carpeta(service))
-  return terminales.find(t => t.worktreePath && normalizar(t.worktreePath) === objetivo)?.handle ?? null
+  return terminales.find(t => !t.agentIdentity && t.worktreePath && normalizar(t.worktreePath) === objetivo)?.handle ?? null
+}
+
+/** Un panel de terminal del layout guardado de un workspace (puede no estar conectado todavía). */
+export type PanelLayout = { handle?: string; title?: string; tabTitle?: string; connected?: boolean }
+
+/** Recorre el árbol de `--include-visual-layouts` y junta los paneles de terminal con su pestaña. */
+export function panelesDelLayout(nodo: unknown, tabTitle?: string): PanelLayout[] {
+  if (!nodo || typeof nodo !== 'object') return []
+  if (Array.isArray(nodo)) return nodo.flatMap(n => panelesDelLayout(n, tabTitle))
+  const n = nodo as Record<string, unknown>
+  if (n.type === 'terminal' && typeof n.handle === 'string') {
+    return [{ handle: n.handle, title: n.title as string | undefined, tabTitle, connected: n.connected as boolean | undefined }]
+  }
+  const propio = typeof n.title === 'string' && 'panes' in n ? n.title : tabTitle
+  return Object.values(n).flatMap(v => panelesDelLayout(v, propio))
+}
+
+/**
+ * De las terminales del workspace del repo, la que corre (o corrió) el servicio: primero la que lleva
+ * su título («CRM · :5103»), luego cualquiera que no sea de un agente. Incluye las pestañas guardadas
+ * que aún no se reconectan, para no abrir otra al lado.
+ */
+export function elegirTerminalDelRepo(vivas: TerminalListada[], paneles: PanelLayout[], service: Service): string | null {
+  const deAgente = new Set(vivas.filter(t => t.agentIdentity).map(t => t.handle))
+  const candidatos = [
+    ...vivas.filter(t => !t.agentIdentity).map(t => ({ handle: t.handle, titulos: [(t as { title?: string }).title] })),
+    ...paneles.filter(p => p.handle && !deAgente.has(p.handle)).map(p => ({ handle: p.handle!, titulos: [p.title, p.tabTitle] })),
+  ]
+  const titulo = tituloTerminal(service).toLowerCase()
+  const conTitulo = candidatos.find(c => c.titulos.some(x => x?.toLowerCase().startsWith(titulo)))
+  return (conTitulo ?? candidatos[0])?.handle ?? null
 }
 
 /** El servicio terminó y PowerShell volvió a mostrar su prompt. */

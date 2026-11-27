@@ -18,7 +18,8 @@ import type { AjusteServicio, Contenedor } from './descubrir'
 import { armarDiagnostico } from './diagnostico'
 import { LectorErrores, lineasDocker } from './errores'
 import {
-  INICIO_COMANDO, carpeta, comandoArranque, comandoMigrar, comandoTraerDev, enPrompt, esTerminalDelServicio, leerMarca, marcaFin, servicioDe, terminalDelRepo,
+  INICIO_COMANDO, carpeta, comandoArranque, comandoMigrar, comandoTraerDev, elegirTerminalDelRepo, enPrompt, esTerminalDelServicio, leerMarca, marcaFin,
+  panelesDelLayout, servicioDe, terminalDelRepo,
   tituloTerminal,
   ultimoError,
 } from './servicios'
@@ -535,11 +536,28 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return handle
   }
 
+  /**
+   * Pregunta solo por el workspace del repo, con sus pestañas guardadas: una terminal restaurada que
+   * aún no se reconecta no sale en la lista general, y sin esto se abría otra al lado.
+   */
+  const terminalGuardadaDelRepo = async (service: Service): Promise<string | null> => {
+    try {
+      const r = await orcaCli([
+        'terminal', 'list', '--worktree', `path:${carpeta(service)}`, '--limit', '1000', '--include-visual-layouts',
+      ]) as { terminals?: TerminalListada[]; visualLayouts?: unknown }
+      return elegirTerminalDelRepo(r.terminals ?? [], panelesDelLayout(r.visualLayouts), service)
+    } catch {
+      // El repo no está agregado en Orca (selector_not_found): se sigue con las demás búsquedas.
+      return null
+    }
+  }
+
   /** La terminal donde correr el servicio y cómo se encontró; null si habría que crear una. */
   const ubicarTerminal = async (service: Service) => {
-    const { terminals } = await orcaCli(['terminal', 'list']) as { terminals: (TerminalListada & { title?: string })[] }
+    // Sin --limit, Orca puede recortar la lista cuando hay muchas terminales (agentes) abiertas.
+    const { terminals } = await orcaCli(['terminal', 'list', '--limit', '1000']) as { terminals: (TerminalListada & { title?: string })[] }
     const titulo = (handle: string) => terminals.find(t => t.handle === handle)?.title ?? handle
-    const delRepo = terminalDelRepo(terminals, service)
+    const delRepo = terminalDelRepo(terminals, service) ?? await terminalGuardadaDelRepo(service)
     if (delRepo) return { handle: delRepo, via: 'workspace' as const, titulo: titulo(delRepo) }
     const prestada = terminalesPrestadas.get(service.repo)
     if (prestada && terminals.some(t => t.handle === prestada)) return { handle: prestada, via: 'anterior' as const, titulo: titulo(prestada) }
@@ -630,7 +648,7 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
       for (const service of enDocker) await leerErroresDocker(service).catch(() => undefined)
       const locales = servicios.filter(s => s.modo === 'local')
       if (locales.length === 0) return
-      const { terminals } = await orcaCli(['terminal', 'list']) as { terminals: TerminalListada[] }
+      const { terminals } = await orcaCli(['terminal', 'list', '--limit', '1000']) as { terminals: TerminalListada[] }
       for (const service of locales) await leerErroresDe(service, terminals).catch(() => undefined)
     } catch {
       // Sin la lista de terminales no hay qué leer; se intenta en el próximo ciclo.
@@ -654,6 +672,10 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
         await ejecutar('taskkill', ['/PID', String(previo.pid), '/T', '/F'], CLI_TIMEOUT_MS).catch(() => '')
         nota = `Estaba corriendo en otra terminal (${previo.nombre}); lo detuve ahí y lo levanté en «${titulo}».`
       }
+      // Rastro para la próxima vez que aparezca una terminal de más: qué había cuando se decidió crear.
+      const { terminals } = await orcaCli(['terminal', 'list', '--limit', '1000']).catch(() => ({ terminals: [] }))
+      console.error(`${service.name}: sin terminal reconocida, creo una. Había ${terminals.length}: ${
+        (terminals as (TerminalListada & { title?: string })[]).map(t => `${t.title ?? t.handle} [${t.worktreePath ?? '-'}${t.agentIdentity ? ', agente' : ''}]`).join('; ')}`)
       handle = await crearTerminal(service, titulo, comando)
     } else {
       // Ctrl+C sin Enter se escribe tal cual en la terminal.
