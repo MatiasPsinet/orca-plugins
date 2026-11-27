@@ -198,6 +198,8 @@ function CampoAjuste({ etiqueta, clave, campo, detectado, invalido, deshabilitad
 
 /** El diagnóstico abierto: de qué servicio, el texto, o que todavía se está armando. */
 const diagnostico = atom<{ name: string; lineas: string[] | null; copiado: boolean } | null>(null)
+/** Servicio con «⋯» abierto: diagnóstico y configurar van ahí para que la fila quepa en el panel angosto. */
+const masAbierto = atom<string | null>(null)
 
 async function verDiagnostico(name: string) {
   set(configServicio, null)
@@ -840,6 +842,7 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
 
 function Servicios() {
   const e = read(estado)
+  const mas = read(masAbierto)
 
   if (e.totalServicios === 0) {
     return <Text size="sm" muted>Ningún servicio elegido. Usa "Elegir repos" para agregarlos.</Text>
@@ -857,7 +860,7 @@ function Servicios() {
               <Badge tone={trabajo ? 'warning' : r.up ? 'success' : 'danger'}>
                 {trabajo ? textoTrabajo(trabajo) : r.up ? 'Arriba' : 'Caído'}
               </Badge>
-              <Text size="sm">{r.name}</Text>
+              <Text size="sm" truncate>{r.name}</Text>
             </Row>
             <Row gap="xs" align="center">
               {e.errores[r.name] ? (
@@ -865,29 +868,13 @@ function Servicios() {
                   size="xs"
                   variant="ghost"
                   tone="warning"
-                  tooltip="Errores en su terminal desde el último arranque"
+                  icon="warning"
+                  tooltip={`${plural(e.errores[r.name].total, 'error', 'errores')} en su terminal desde el último arranque`}
                   onPress={() => verErrores(r.name)}
                 >
-                  {e.errores[r.name].total === 1 ? '1 error' : `${e.errores[r.name].total} errores`}
+                  {String(e.errores[r.name].total)}
                 </Button>
               ) : null}
-              <IconButton
-                icon="info"
-                label={`Cómo se detectó ${r.name}`}
-                tooltip="Cómo lo detecté y qué haría"
-                size="sm"
-                variant="ghost"
-                onPress={() => verDiagnostico(r.name)}
-              />
-              <IconButton
-                icon="settings"
-                label={`Configurar ${r.name}`}
-                tooltip="Fijar modo, puerto, health o comando cuando la detección no acierta"
-                size="sm"
-                variant="ghost"
-                disabled={trabajo !== undefined}
-                onPress={() => abrirConfigServicio(r.name)}
-              />
               <IconButton
                 icon={r.up ? 'refresh' : 'play'}
                 label={`${r.up ? 'Reiniciar' : 'Iniciar'} ${r.name}`}
@@ -910,12 +897,38 @@ function Servicios() {
                   tooltip={trabajo ? `${r.name} está ocupado` : `Detener ${r.name} sin volver a levantarlo`}
                   size="sm"
                   variant="ghost"
+                  tone="danger"
                   disabled={trabajo !== undefined}
                   onPress={() => detener(r.name)}
                 />
               ) : null}
+              <IconButton
+                icon="more"
+                label={`Más opciones de ${r.name}`}
+                tooltip="Cómo se detectó y configurar"
+                size="sm"
+                variant="ghost"
+                onPress={() => set(masAbierto, mas === r.name ? null : r.name)}
+              />
             </Row>
           </Row>
+          {mas === r.name ? (
+            <Row gap="xs" justify="end">
+              <Button size="xs" variant="ghost" icon="info" onPress={() => { set(masAbierto, null); void verDiagnostico(r.name) }}>
+                Cómo se detectó
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                icon="settings"
+                disabled={trabajo !== undefined}
+                tooltip={trabajo ? `${r.name} está ocupado` : 'Fijar modo, puerto, health o comando cuando la detección no acierta'}
+                onPress={() => { set(masAbierto, null); void abrirConfigServicio(r.name) }}
+              >
+                Configurar
+              </Button>
+            </Row>
+          ) : null}
           {/* Bajo su fila: el panel no tiene cómo hacer scroll hasta lo que se abre. */}
           <ErroresServicio name={r.name} />
           <Diagnostico name={r.name} />
