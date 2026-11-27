@@ -29,6 +29,8 @@ const CLI_TIMEOUT_MS = 20_000
 const DOCKER_TIMEOUT_MS = 8_000
 const PROMPT_TIMEOUT_MS = 30_000
 const ARRANQUE_TIMEOUT_MS = 180_000
+/** `docker stop` espera hasta 10 s a que la app cierre sola; también lo que se espera a que /health deje de responder. */
+const DETENER_TIMEOUT_MS = 30_000
 /** Buscar la terminal de un servicio por su contenido lee todas las terminales: no más seguido que esto. */
 const BUSQUEDA_TERMINAL_MS = 5 * 60_000
 const PAGINAS_ERRORES = 4
@@ -663,6 +665,29 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
     return { ...(await esperarArriba(service, handle, id, timeoutMs)), nota }
   }
 
+  /** Detiene el servicio sin volver a levantarlo; devuelve cómo lo hizo, o null si no había nada corriendo. */
+  const detenerServicio = async (service: Service): Promise<string | null> => {
+    if (service.modo === 'docker' && service.compose) {
+      const docker = mostrados.find(r => r.carpeta === service.repo)?.docker
+      const filtros = ['--filter', `label=com.docker.compose.service=${service.compose.servicio}`]
+      if (docker?.proyecto) filtros.push('--filter', `label=com.docker.compose.project=${docker.proyecto}`)
+      const ids = (await ejecutar('docker', ['ps', '-q', ...filtros], DOCKER_TIMEOUT_MS)).split(/\s+/).filter(Boolean)
+      if (ids.length === 0) return null
+      await ejecutar('docker', ['stop', ...ids], DETENER_TIMEOUT_MS)
+      return 'contenedor detenido'
+    }
+    const terminal = await ubicarTerminal(service)
+    if (terminal) {
+      await orcaCli(['terminal', 'send', '--terminal', terminal.handle, '--text', '\u0003'])
+      await esperarPrompt(terminal.handle)
+      return `detenido en «${terminal.titulo}»`
+    }
+    const previo = await procesoEnPuerto(service.port)
+    if (!previo) return null
+    await ejecutar('taskkill', ['/PID', String(previo.pid), '/T', '/F'], CLI_TIMEOUT_MS)
+    return `corría en una terminal que no reconocí (${previo.nombre}); terminé el proceso`
+  }
+
   /** Marca el servicio como ocupado (sin aviso de caída) mientras corre `tarea`. */
   const conServicio = async <T>(trabajo: Trabajo, tarea: () => Promise<T>) => {
     corriendo.set(trabajo.servicio, trabajo)
@@ -887,6 +912,36 @@ export default function activate(orca: OrcaWorkerApi, fetcher: Fetcher = fetch):
         avisoServicios = r.up
           ? { tone: 'success', lineas: [`${name} quedó arriba.`, ...extra] }
           : { tone: 'danger', lineas: [`${name}: ${r.error ?? 'no levantó'}`, ...extra] }
+      } catch (error) {
+        avisoServicios = { tone: 'danger', lineas: [`${name}: ${mensaje(error)}`] }
+      }
+    })
+    return { iniciado: true }
+  })
+
+  orca.panels.handle('servicio.detener', async ({ name }) => {
+    await raizLista
+    if (!carpetaRaiz()) return { iniciado: false, detalle: SIN_RAIZ }
+    const service = servicioPorNombre(name)
+    if (!service) return { iniciado: false, detalle: `Servicio desconocido: ${name}` }
+    if (corriendo.has(name)) return { iniciado: false, detalle: `${name} ya está ocupado` }
+
+    avisoServicios = null
+    void conServicio({ servicio: name, tipo: 'detener' }, async () => {
+      try {
+        const actual = (await servicioActual(service.repo)) ?? service
+        const como = await detenerServicio(actual)
+        const limite = Date.now() + DETENER_TIMEOUT_MS
+        let arriba = (await checkService(actual, fetcher)).up
+        while (arriba && Date.now() < limite) {
+          await esperar(1_000)
+          arriba = (await checkService(actual, fetcher)).up
+        }
+        // Dentro del trabajo, para que el refresco lo registre abajo sin avisar que se cayó.
+        await refresh().catch(() => undefined)
+        avisoServicios = arriba
+          ? { tone: 'danger', lineas: [`${name} sigue respondiendo en :${actual.port}; revisa qué lo está corriendo.`] }
+          : { tone: 'success', lineas: [como ? `${name} detenido: ${como}.` : `${name} no estaba corriendo.`] }
       } catch (error) {
         avisoServicios = { tone: 'danger', lineas: [`${name}: ${mensaje(error)}`] }
       }

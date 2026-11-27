@@ -85,6 +85,11 @@ test('relanzar se nombra según si el servicio estaba abajo', () => {
   )
 })
 
+test('detener se muestra como «Deteniendo»', () => {
+  assert.equal(textoTrabajo({ tipo: 'detener' }), 'Deteniendo')
+  assert.equal(resumenServicios({ ...base, trabajos: [{ servicio: 'CRM', tipo: 'detener' }] }), 'Deteniendo CRM…')
+})
+
 test('resumen de repos plegado', () => {
   const datos = { actualizadoEn: 1, avisos: [], filas: [fila('CRM', true), fila('RRHH', false), { ...fila('Users', true), pendientesBd: 2 }] }
   assert.equal(resumenRepos(datos, base), 'Todos en dev · 2 atrasados · 1 con BD pendiente')

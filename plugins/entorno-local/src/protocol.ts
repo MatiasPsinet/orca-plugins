@@ -73,10 +73,10 @@ export type EstadoAjuste = {
   tieneDocker: boolean
 }
 
-/** Un servicio que el worker está reiniciando, al que le está trayendo dev o aplicando migraciones. */
+/** Un servicio que el worker está reiniciando, deteniendo, al que le está trayendo dev o aplicando migraciones. */
 export type Trabajo = {
   servicio: string
-  tipo: 'relanzar' | 'traerDev' | 'migrar'
+  tipo: 'relanzar' | 'detener' | 'traerDev' | 'migrar'
   /** Relanzar un servicio que estaba abajo: el panel lo nombra «Iniciando», no «Reiniciando». */
   estabaAbajo?: boolean
 }
@@ -150,6 +150,8 @@ declare module 'orca' {
   interface PluginRequests {
     'servicios.get': { input: Record<string, never>; output: EstadoServicios }
     'servicio.relanzar': { input: { name: string }; output: Inicio }
+    /** Local: Ctrl+C en su terminal (o taskkill si corre en una que no se reconoce). Docker: `docker stop`. */
+    'servicio.detener': { input: { name: string }; output: Inicio }
     /** Qué detectó y qué haría el plugin con un servicio, sin correr nada. */
     'servicio.diagnostico': { input: { name: string }; output: { lineas: string[] } }
     'diagnostico.copiar': { input: { texto: string }; output: { copiado: boolean } }

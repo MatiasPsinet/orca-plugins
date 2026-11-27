@@ -380,7 +380,8 @@ export function valores(f: RepoRow): Valor[] {
 
 /** Cómo se nombra en el panel lo que el worker está haciendo con un servicio. */
 export const textoTrabajo = (t: Pick<Trabajo, 'tipo' | 'estabaAbajo'>) =>
-  t.tipo === 'traerDev' ? 'Trayendo dev' : t.tipo === 'migrar' ? 'Migrando' : t.estabaAbajo ? 'Iniciando' : 'Reiniciando'
+  t.tipo === 'traerDev' ? 'Trayendo dev' : t.tipo === 'migrar' ? 'Migrando' : t.tipo === 'detener' ? 'Deteniendo'
+    : t.estabaAbajo ? 'Iniciando' : 'Reiniciando'
 
 /** Los pasos que corre «Aplicar migraciones», para mostrarlos antes de presionarlo. */
 export function pasosMigrar(repo: string, n: number): string {
@@ -582,6 +583,7 @@ async function iniciar(pedido: () => Promise<{ iniciado: boolean; detalle?: stri
 }
 
 const relanzar = (name: string) => iniciar(() => plugin.request('servicio.relanzar', { name }))
+const detener = (name: string) => iniciar(() => plugin.request('servicio.detener', { name }))
 const traer = (filas: RepoRow[]) => iniciar(() => plugin.request('repos.traer', { carpetas: filas.map(f => f.carpeta) }))
 const actualizar = () => iniciar(() => plugin.request('repos.refresh', {}))
 
@@ -767,7 +769,7 @@ function FilaRepo({ fila }: { fila: RepoRow }) {
   const selector = read(selectorRama)
   const trayendoEste = e.lote?.actual === fila.carpeta
   // Los repos se llaman igual que su servicio en el panel.
-  const reiniciando = e.trabajos.some(t => t.servicio === fila.repo && t.tipo === 'relanzar')
+  const reiniciando = e.trabajos.some(t => t.servicio === fila.repo && (t.tipo === 'relanzar' || t.tipo === 'detener'))
   const ocupadoEste = e.trabajos.some(t => t.servicio === fila.repo)
   const migrandoEste = e.trabajos.some(t => t.servicio === fila.repo && t.tipo === 'migrar')
   const revisandoEste = e.revisandoRepos.includes(fila.carpeta)
@@ -892,6 +894,7 @@ function Servicios() {
                 tooltip={trabajo?.tipo === 'traerDev'
                   ? `${r.name} está trayendo dev; espera a que termine`
                   : trabajo?.tipo === 'migrar' ? `${r.name} está aplicando migraciones; espera a que termine`
+                  : trabajo?.tipo === 'detener' ? `${r.name} se está deteniendo`
                   : trabajo ? `${r.name} se está ${trabajo.estabaAbajo ? 'iniciando' : 'reiniciando'}`
                     : `${r.up ? 'Reiniciar' : 'Iniciar'} servicio ${r.name} en su terminal\n/health: ${r.detail}`}
                 size="sm"
@@ -900,6 +903,17 @@ function Servicios() {
                 disabled={trabajo !== undefined}
                 onPress={() => relanzar(r.name)}
               />
+              {r.up || trabajo?.tipo === 'detener' ? (
+                <IconButton
+                  icon="stop"
+                  label={`Detener ${r.name}`}
+                  tooltip={trabajo ? `${r.name} está ocupado` : `Detener ${r.name} sin volver a levantarlo`}
+                  size="sm"
+                  variant="ghost"
+                  disabled={trabajo !== undefined}
+                  onPress={() => detener(r.name)}
+                />
+              ) : null}
             </Row>
           </Row>
           {/* Bajo su fila: el panel no tiene cómo hacer scroll hasta lo que se abre. */}
