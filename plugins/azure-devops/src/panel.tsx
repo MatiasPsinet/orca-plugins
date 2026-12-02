@@ -1,10 +1,12 @@
-// Panel "Azure DevOps": tus PR y el sprint en la misma pantalla, cada uno en una sección plegable.
+// Panel "Azure DevOps": tus PR y el sprint en la misma pantalla, cada uno en una sección plegable,
+// con el selector de proyecto arriba (src/proyectos.tsx) si el token ve más de uno.
 // La hora de actualización, el ⟳ (actualiza las dos) y el 🗑 (borra el token) van en la fila del título
 // de la primera sección, para no gastar una fila solo en ellos. Si falta el token (o venció), el panel
 // muestra solo el formulario: el token es uno solo para las dos secciones.
 import { atom, IconButton, read, Row, Separator, set, settings, Stack, Text, type PanelContext } from 'orca'
 import { intervaloMs } from './intervalo'
 import { Plegable } from './plegable'
+import * as proyectos from './proyectos'
 import * as prs from './prs'
 import * as sprint from './sprint'
 import { ahoraAtom, estadoActualizacion, necesitaActualizar, pasoDelReloj } from './texto'
@@ -16,11 +18,22 @@ export const sprintOpenAtom = atom<boolean>('ui.sprintOpen', true, { persist: 'p
 
 /** Vuelve a pedir las dos secciones (después de guardar o borrar el token). */
 async function recargar(): Promise<void> {
-  await Promise.all([sprint.load(), prs.leer()])
+  await Promise.all([sprint.load(), prs.leer(), proyectos.cargar()])
 }
 
+/** El ⟳: también vuelve a listar los proyectos (por si se le agregó el permiso al token). */
 async function actualizar(): Promise<void> {
-  await Promise.all([sprint.load(), prs.actualizar()])
+  await Promise.all([sprint.load(), prs.actualizar(), proyectos.cargar()])
+}
+
+/**
+ * Otro proyecto en el selector: el sprint vuelve al equipo por defecto y al sprint actual del nuevo,
+ * y las dos secciones se piden de nuevo (Mis PR también es por proyecto).
+ */
+function cambiarProyecto(nombre: string): void {
+  void proyectos.elegir(nombre, sprint.olvidarProyecto, async () => {
+    await Promise.all([sprint.load(), prs.actualizar()])
+  })
 }
 
 async function borrarToken(): Promise<void> {
@@ -68,6 +81,7 @@ export function setup(ctx: PanelContext) {
   const dejarPrs = prs.setup(visible)
   // Al abrir el panel, los PR también se vuelven a pedir (el sprint lo pide sprint.setup).
   void prs.actualizar()
+  const dejarProyectos = proyectos.setup()
   let periodico: ReturnType<typeof setInterval> | undefined
   let msPeriodo = intervaloMs(undefined)
   let activo = true
@@ -113,6 +127,7 @@ export function setup(ctx: PanelContext) {
     clearInterval(reloj)
     dejarSprint()
     dejarPrs()
+    dejarProyectos()
   }
 }
 
@@ -156,6 +171,8 @@ export default function Panel() {
 
   return (
     <Stack gap="sm">
+      <proyectos.SelectorProyecto onChange={cambiarProyecto} />
+
       <Plegable
         titulo={prs.prsTitle()}
         resumen={prs.prsSummary()}

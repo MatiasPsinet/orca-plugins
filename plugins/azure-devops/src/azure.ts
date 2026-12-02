@@ -1,9 +1,22 @@
 // Cliente REST mínimo de Azure DevOps y carga del sprint. Solo corre en el worker (los paneles no
 // tienen red).
-import type { ErrorCode, Identity, Iteration, Result, SprintData, SprintQuery, Team, WorkItem, WorkItemType } from './protocol'
+import type {
+  ErrorCode,
+  Identity,
+  Iteration,
+  ListaProyectos,
+  ProyectoAzure,
+  Result,
+  SprintData,
+  SprintQuery,
+  Team,
+  WorkItem,
+  WorkItemType
+} from './protocol'
 
 export const PROYECTO_POR_DEFECTO = 'https://dev.azure.com/psinet-ti/Psinet-core-app'
 const API = 'api-version=7.0'
+const API_PROYECTOS = 'api-version=7.1'
 const FIELDS = ['System.Id', 'System.Title', 'System.WorkItemType', 'System.State', 'System.AssignedTo', 'System.ChangedDate', 'Microsoft.VSTS.Common.StateChangeDate']
 const BATCH = 200
 
@@ -46,9 +59,14 @@ export function failure(code: ErrorCode, message: string): Error & { code: Error
   return Object.assign(new Error(message), { code })
 }
 
+/** La URL del proyecto, como la guarda el ajuste "Proyecto de Azure DevOps". */
+export const urlProyecto = (proyecto: Proyecto): string => `${proyecto.base}/${encodeURIComponent(proyecto.proyecto)}`
+
 /** El permiso del PAT que usa cada sección. */
 export const PERMISO_SPRINT = 'Work Items → Read'
 export const PERMISO_PRS = 'Code → Read'
+/** El que pide la lista de proyectos del selector (scope `vso.project`). */
+export const PERMISO_PROYECTOS = 'Project and Team → Read'
 
 const DONDE_EDITAR =
   'En Azure DevOps (User settings → Personal access tokens), edita el token y márcalo; editarlo no cambia su valor'
@@ -165,6 +183,12 @@ export class AzureClient {
     return faltan.filter((p): p is string => p !== null)
   }
 
+  /** Los nombres de los proyectos de la organización que el token puede ver. */
+  async proyectos(): Promise<string[]> {
+    const data = await this.call<{ value?: { name?: string }[] }>(`_apis/projects?$top=500&${API_PROYECTOS}`)
+    return (data.value ?? []).map((p) => p.name ?? '').filter(Boolean)
+  }
+
   async defaultTeamId(): Promise<string | null> {
     const data = await this.call<{ defaultTeam?: { id: string } }>(`_apis/projects/${this.p}?${API}`)
     return data.defaultTeam?.id ?? null
@@ -268,6 +292,40 @@ export async function loadSprint(client: AzureClient, query: SprintQuery): Promi
       fetchedAt: Date.now()
     }
   })
+}
+
+export const faltaParaProyectos = (): string =>
+  `Para cambiar de proyecto desde el panel, al token le falta el permiso ${PERMISO_PROYECTOS}. ${DONDE_EDITAR}, así que después basta con ⟳. Mientras tanto el panel sigue con este proyecto.`
+
+/**
+ * Los proyectos de la organización del ajuste para el selector del panel, con el actual siempre
+ * incluido. Si Azure no deja listarlos, el panel sigue con el proyecto actual y un aviso; un token
+ * vencido sí se informa como token_invalid (lo distingue `connectionData`).
+ */
+export async function listarProyectos(client: AzureClient): Promise<ListaProyectos> {
+  const propio: ProyectoAzure = { nombre: client.proyecto.proyecto, url: urlProyecto(client.proyecto) }
+  const soloElActual = (aviso: string): ListaProyectos => ({ actual: propio.nombre, proyectos: [propio], aviso })
+  let nombres: string[]
+  try {
+    nombres = await client.proyectos()
+  } catch (error) {
+    if (!sinAcceso(error)) return soloElActual(`No se pudo traer la lista de proyectos: ${(error as Error).message}`)
+    const identificado = await client.me().then(
+      () => true,
+      () => false
+    )
+    if (!identificado) throw error
+    return soloElActual(faltaParaProyectos())
+  }
+  const proyectos: ProyectoAzure[] = nombres.map((nombre) => ({
+    nombre,
+    url: urlProyecto({ ...client.proyecto, proyecto: nombre })
+  }))
+  // Azure no distingue mayúsculas en el nombre: el ajuste puede venir escrito distinto.
+  const actual = proyectos.find((p) => p.nombre.toLowerCase() === propio.nombre.toLowerCase())
+  if (!actual) proyectos.push(propio)
+  proyectos.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+  return { actual: actual?.nombre ?? propio.nombre, proyectos, aviso: null }
 }
 
 export const workItemUrl = (proyecto: Proyecto, id: number | string): string =>

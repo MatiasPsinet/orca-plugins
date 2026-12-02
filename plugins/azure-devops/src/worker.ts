@@ -1,7 +1,17 @@
 // Worker del plugin: hace las llamadas HTTP a Azure DevOps (los paneles no tienen red) y guarda el
 // PAT en secrets (secrets:own). El sprint y los PR usan el mismo token. Nunca lee tokens del disco.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { asResult, AzureClient, codeOf, failure, faltanAlGuardar, loadSprint, proyectoDelAjuste, TOKEN_INVALID_MESSAGE } from './azure'
+import {
+  asResult,
+  AzureClient,
+  codeOf,
+  failure,
+  faltanAlGuardar,
+  listarProyectos,
+  loadSprint,
+  proyectoDelAjuste,
+  TOKEN_INVALID_MESSAGE
+} from './azure'
 import { cargarMios } from './pull-requests'
 import type { EstadoPrs } from './protocol'
 import './protocol'
@@ -59,6 +69,8 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('sprint.load', (query) => asResult(async () => loadSprint(await client(orca), query)))
 
+  orca.panels.handle('proyectos.listar', () => asResult(async () => listarProyectos(await client(orca))))
+
   orca.panels.handle('prs.get', () => prs)
   orca.panels.handle('prs.actualizar', () => {
     void consultarPrs()
@@ -91,8 +103,18 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   // La actualización periódica la pide el panel (src/panel.tsx), junto con la del sprint, para que
   // las dos secciones se actualicen a la vez.
-  orca.settings.onDidChange(() => {
+  // Con otro proyecto (elegido en el panel o en Settings), los PR del anterior ya no sirven: la
+  // sección vuelve a "cargando" en vez de mostrarlos hasta que llegue la consulta nueva.
+  const leerAjusteProyecto = () => orca.settings.get('proyecto').then((v) => JSON.stringify(v ?? null), () => '')
+  let ajusteProyecto: Promise<string> = leerAjusteProyecto()
+  orca.settings.onDidChange(async () => {
+    const anterior = await ajusteProyecto
+    ajusteProyecto = leerAjusteProyecto()
+    const otroProyecto = (await ajusteProyecto) !== anterior
     olvidar()
+    if (otroProyecto && prs.estado !== 'sin-token') {
+      prs = { estado: 'cargando', mios: [], actualizadoEn: null, error: null, actualizando: true }
+    }
     void consultarPrs()
   })
 

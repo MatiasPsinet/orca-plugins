@@ -1,7 +1,7 @@
 // `orca plugin check` dibuja el panel una vez por escenario. El worker real llamaría a Azure, así
 // que cada escenario simula `sprint.load` y `prs.get`.
 import { defineCheck } from 'orca/testing'
-import type { EstadoPrs, Result, SprintData } from './protocol'
+import type { EstadoPrs, ListaProyectos, Result, SprintData } from './protocol'
 
 const WI = 'https://dev.azure.com/psinet-ti/Psinet-core-app/_workitems/edit'
 const GIT = 'https://dev.azure.com/psinet-ti/Psinet-core-app/_git'
@@ -71,8 +71,39 @@ const prs = (e: Partial<EstadoPrs> = {}): EstadoPrs => ({
 
 const sprintOk = (): Result<SprintData> => ({ ok: true, value: data })
 
+const ORG = 'https://dev.azure.com/psinet-ti'
+const proyectos = (aviso: string | null = null): Result<ListaProyectos> => ({
+  ok: true,
+  value: {
+    actual: 'Psinet-core-app',
+    proyectos: aviso
+      ? [{ nombre: 'Psinet-core-app', url: `${ORG}/Psinet-core-app` }]
+      : [
+          { nombre: 'Datos BI', url: `${ORG}/Datos%20BI` },
+          { nombre: 'Integraciones', url: `${ORG}/Integraciones` },
+          { nombre: 'Psinet-core-app', url: `${ORG}/Psinet-core-app` }
+        ],
+    aviso
+  }
+})
+
 export default defineCheck({
   conDatos: { requests: { 'sprint.load': sprintOk, 'prs.get': () => prs() } },
+  selectorProyecto: {
+    persisted: { plugin: { 'ui.sprintOpen': false } },
+    requests: { 'sprint.load': sprintOk, 'prs.get': () => prs(), 'proyectos.listar': () => proyectos() }
+  },
+  faltaPermisoProyectos: {
+    persisted: { plugin: { 'ui.sprintOpen': false } },
+    requests: {
+      'sprint.load': sprintOk,
+      'prs.get': () => prs(),
+      'proyectos.listar': () =>
+        proyectos(
+          'Para cambiar de proyecto desde el panel, al token le falta el permiso Project and Team → Read. En Azure DevOps (User settings → Personal access tokens), edita el token y márcalo; editarlo no cambia su valor, así que después basta con ⟳. Mientras tanto el panel sigue con este proyecto.'
+        )
+    }
+  },
   filtrosAbiertos: {
     persisted: { plugin: { 'ui.filtersOpen': true } },
     requests: { 'sprint.load': sprintOk, 'prs.get': () => prs() }

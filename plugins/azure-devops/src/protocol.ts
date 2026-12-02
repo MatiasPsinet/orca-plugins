@@ -1,4 +1,4 @@
-// Contrato paneles ↔ worker: src/sprint.tsx, src/prs.tsx y src/worker.ts lo leen.
+// Contrato paneles ↔ worker: src/sprint.tsx, src/prs.tsx, src/proyectos.tsx y src/worker.ts lo leen.
 // Los errores del sprint viajan dentro de la respuesta (`ok: false`), no como rechazo: Orca convierte
 // el `code` propio de un handler que lanza en `action_failed`.
 //   no_token       → no hay PAT guardado
@@ -67,6 +67,23 @@ export interface SprintQuery {
   iterationId: string | null
 }
 
+// --- Proyectos ---
+
+/** Un proyecto de la organización del ajuste, con la URL que se guarda en el ajuste al elegirlo. */
+export interface ProyectoAzure {
+  nombre: string
+  url: string
+}
+
+export interface ListaProyectos {
+  /** Nombre del proyecto que usa el panel ahora (el del ajuste). */
+  actual: string
+  /** Los proyectos que el token puede ver, ordenados; siempre incluye el actual. */
+  proyectos: ProyectoAzure[]
+  /** Por qué solo aparece el actual (p. ej. falta un permiso del token); null si la lista está completa. */
+  aviso: string | null
+}
+
 // --- Pull requests ---
 
 /** Un PR (de otra persona o mío) que está por delante del mío en el mismo repo y rama destino. */
@@ -129,6 +146,8 @@ declare module 'orca' {
     'prs.get': { input: Record<string, never>; output: EstadoPrs }
     /** Vuelve a consultar los PR ahora; responde al tiro y el panel sigue `prs.get`. */
     'prs.actualizar': { input: Record<string, never>; output: { iniciado: boolean } }
+    /** Los proyectos de la organización para el selector del panel. */
+    'proyectos.listar': { input: Record<string, never>; output: Result<ListaProyectos> }
     /** Valida el PAT contra Azure y lo guarda en secrets. Sirve para las dos secciones del panel. */
     'token.save': { input: { token: string }; output: Result<null> }
     /** Borra el PAT guardado. */

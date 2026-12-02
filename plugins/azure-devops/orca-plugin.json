@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "azure-devops",
   "name": "Azure DevOps",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "description": "Los work items del sprint y tus pull requests de Azure DevOps, con un solo Personal Access Token de solo lectura.",
   "engines": {
     "orca": ">=1.4.248"
@@ -24,7 +24,7 @@
       {
         "key": "proyecto",
         "title": "Proyecto de Azure DevOps",
-        "description": "URL del proyecto, por ejemplo https://dev.azure.com/mi-organizacion/MiProyecto. El token se pega en el panel.",
+        "description": "URL del proyecto, por ejemplo https://dev.azure.com/mi-organizacion/MiProyecto. El selector del panel cambia el proyecto dentro de la misma organización y lo guarda aquí. El token se pega en el panel.",
         "type": "string",
         "default": "https://dev.azure.com/psinet-ti/Psinet-core-app"
       },

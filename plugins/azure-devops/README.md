@@ -8,6 +8,9 @@ uno en una sección plegable, con un solo Personal Access Token de solo lectura:
 - **Sprint**: los work items del sprint, historias (Product Backlog Item) y bugs, filtrados para ver lo
   tuyo y lo que está sin asignar.
 
+Si tu token ve más de un proyecto de la organización, arriba del panel aparece el selector
+**Proyecto** (ver [Cambiar de proyecto](#cambiar-de-proyecto)).
+
 Cada sección (y los filtros del sprint) se pliega con el chevron de su título y muestra un resumen corto
 bajo él, así que plegadas ocupan poco: en Mis PR
 `2 activos · 💬 3 · ⚠️ 1 conflicto` (💬 comentarios sin resolver) y en el sprint
@@ -38,8 +41,32 @@ Azure DevOps (editar los permisos no cambia su valor) y presiona ⟳.
 En **Settings → Plugins → Azure DevOps** se eligen:
 
 - **Proyecto de Azure DevOps:** su URL. Por defecto `https://dev.azure.com/psinet-ti/Psinet-core-app`.
+  De aquí sale la organización; el proyecto también se cambia desde el selector del panel, que escribe
+  este mismo ajuste.
 - **Actualizar cada:** cada cuánto se vuelven a traer los PR y el sprint, los dos juntos y con el
   panel abierto: 30 segundos, 1, 2 (por defecto), 5, 10 o 30 minutos. El ⟳ del panel actualiza en el momento.
+
+## Cambiar de proyecto
+
+El selector **Proyecto**, arriba del panel, lista los proyectos de la organización del ajuste que tu
+token puede ver (en orden alfabético). Al elegir uno:
+
+- Se guarda en el ajuste **Proyecto de Azure DevOps**, así que se recuerda al reiniciar Orca y se ve en
+  Settings. Cambiar el ajuste a mano en Settings tiene el mismo efecto.
+- El sprint vuelve al **equipo por defecto** del proyecto nuevo y a su **sprint actual** (los equipos y
+  sprints son de cada proyecto). Los filtros de tipo, asignación, estado y orden se mantienen.
+- **Mis PR** pasa a mostrar tus PR activos de ese proyecto: igual que el sprint, la sección es siempre
+  del proyecto elegido.
+
+Con un solo proyecto visible el selector no aparece. Para otra organización, cambia la URL del ajuste.
+
+**Permiso.** La lista sale de `GET https://dev.azure.com/{org}/_apis/projects?api-version=7.1`, que Azure
+documenta con el scope `vso.project` (**Project and Team → Read**). Es el mismo scope con el que Azure
+documenta `projects/{p}` y `projects/{p}/teams`, que el sprint ya usaba para el equipo por defecto y que
+funcionan con el token de siempre (solo **Work Items → Read** y **Code → Read**), así que no debería hacer
+falta marcar nada más. Si a tu token igual le falta, el
+panel no se rompe: sigue con el proyecto actual y muestra un aviso que dice que le agregues **Project and
+Team → Read** (edita el token en Azure DevOps y presiona ⟳).
 
 ## Sección Sprint
 
@@ -102,7 +129,8 @@ No muestra PR de otros en repos donde no tienes uno, ni los que te toca revisar,
 ## Permisos que pide
 
 - **Guardar secretos propios** (`secrets:own`): el token, cifrado.
-- **Leer y cambiar sus propios ajustes** (`settings:own`): la URL del proyecto.
+- **Leer y cambiar sus propios ajustes** (`settings:own`): la URL del proyecto, que también escribe el
+  selector de proyecto del panel.
 
 Además corre su propio código en tu equipo (`trusted-worker`): es el que llama a la API de Azure
 DevOps, porque los paneles no tienen red. No lee archivos, no ejecuta programas y no usa la credencial
@@ -118,7 +146,9 @@ de Git. Los links se abren con el navegador a través de Orca.
 El worker (`src/worker.ts`) hace todas las llamadas HTTP con el cliente de `src/azure.ts`; la lógica de
 los PR está en `src/pull-requests.ts`. El panel (`src/panel.tsx`) junta las dos secciones
 (`src/prs.tsx`, `src/sprint.tsx`), que le piden los datos al worker con `plugin.request`, y muestra el
-formulario de `src/token.tsx` si falta el token. El contrato está en `src/protocol.ts`.
+formulario de `src/token.tsx` si falta el token. El selector de proyecto está en `src/proyectos.tsx`
+(pide `proyectos.listar` y guarda la elección con `settings.set('proyecto', url)`). El contrato está en
+`src/protocol.ts`.
 
 - **Sprint**: `sprint.load` responde en el momento. Los errores (`no_token`, `token_invalid`,
   `azure_error`) viajan dentro de la respuesta (`{ ok: false, code, message }`), porque Orca convierte el
@@ -132,7 +162,8 @@ sí logre identificarse con `connectionData`: entonces lo que falta es un permis
 también se trata así). Al guardar el token se prueban `wit/workitemtypes` y `git/repositories` para avisar
 de una vez qué permisos le faltan.
 
-Endpoints (Basic auth con usuario vacío): `connectionData`, `projects/{p}` (equipo por defecto),
+Endpoints (Basic auth con usuario vacío): `connectionData`, `projects` (selector de proyecto, api-version
+7.1), `projects/{p}` (equipo por defecto),
 `projects/{p}/teams`, `{team}/_apis/work/teamsettings/iterations`, `wit/wiql` (ids del sprint por
 `IterationPath`), `wit/workitemsbatch`, `git/pullrequests`, `git/repositories/{r}/pullRequests/{id}/threads`
 y `policy/evaluations?artifactId=vstfs:///CodeReview/CodeReviewId/{projectId}/{id}` (build validation:
@@ -150,7 +181,7 @@ Desde esta carpeta:
 ```sh
 orca plugin types .
 npx -p typescript tsc -p .
-orca plugin test .     # filtros, cliente, worker (fetch simulado) y el panel
+orca plugin test .     # filtros, cliente, worker (fetch simulado), el panel y el selector de proyecto
 orca plugin check .    # escenarios en src/panel.check.ts
 orca plugin dev watch .
 ```

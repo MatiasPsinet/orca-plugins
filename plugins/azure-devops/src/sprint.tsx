@@ -76,10 +76,13 @@ const CURRENT = '__current__'
 const TIMEOUT_MS = 60_000
 
 let generation = 0
+/** Entre `olvidarProyecto` y el `load` que sigue: el aviso de ajustes cambiados no vuelve a pedir. */
+let cambiandoProyecto = false
 
 /** Pide la data al worker. Solo el último pedido en vuelo escribe el resultado. */
 export async function load(): Promise<void> {
   const mine = ++generation
+  cambiandoProyecto = false
   set(statusAtom, 'loading')
   try {
     const result = await plugin.request(
@@ -111,6 +114,20 @@ function fail(message: string): void {
   set(statusAtom, 'error')
 }
 
+/**
+ * Antes de cambiar de proyecto: los equipos y sprints son de cada proyecto, así que se vuelve al
+ * equipo por defecto y al sprint actual del nuevo, y se deja de mostrar el sprint del anterior.
+ */
+export function olvidarProyecto(): void {
+  generation++
+  cambiandoProyecto = true
+  set(teamAtom, null)
+  set(iterationAtom, null)
+  set(dataAtom, null)
+  set(errorAtom, '')
+  set(statusAtom, 'loading')
+}
+
 function chooseTeam(value: string): void {
   set(teamAtom, value)
   // Otro equipo tiene otros sprints: vuelve al actual.
@@ -139,7 +156,10 @@ export const cargando = (): boolean => read(statusAtom) === 'loading'
  */
 export function setup(_ctx: PanelContext): () => void {
   void load()
-  const cambios = settings.onDidChange(() => void load())
+  // Si el cambio lo hizo el selector de proyecto, el sprint lo pide él al terminar de guardar.
+  const cambios = settings.onDidChange(() => {
+    if (!cambiandoProyecto) void load()
+  })
   return () => cambios.dispose()
 }
 

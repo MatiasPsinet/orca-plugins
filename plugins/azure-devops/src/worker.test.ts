@@ -1,4 +1,5 @@
 // Ejecuta activate(orca) sobre un host simulado y reemplaza fetch: nunca llama a Azure de verdad.
+import type { OrcaWorkerApi } from 'orca/worker'
 import { afterEach, assert, mockHost, mountWorker, test } from 'orca/testing'
 import { pickIteration } from './azure'
 import type { EstadoPrs, Iteration, Result } from './protocol'
@@ -49,6 +50,8 @@ function happyAzure(url: string, method: string): Route {
         ]
       }
     }
+  if (url.includes('/_apis/projects?'))
+    return { body: { count: 3, value: [{ name: 'Psinet-core-app' }, { name: 'Datos BI' }, { name: 'App Móvil' }] } }
   if (url.includes('/_apis/wit/workitemtypes?')) return { body: { value: [] } }
   if (url.includes('/_apis/git/repositories?')) return { body: { value: [] } }
   if (url.includes('/_apis/git/pullrequests?'))
@@ -93,6 +96,15 @@ function pr(id: number, autor: string, creado: string) {
 }
 
 type Worker = Awaited<ReturnType<typeof mountWorker>>
+
+/** El worker real, guardando el `orca` que recibe para cambiar sus ajustes desde el test. */
+let orcaDelWorker: OrcaWorkerApi | null = null
+const conOrca = {
+  default(orca: OrcaWorkerApi) {
+    orcaDelWorker = orca
+    return main.default(orca)
+  }
+}
 
 /** El estado de los PR cuando el worker termina de consultar (consulta solo al activarse y cada 2 min). */
 async function prsListos(worker: Worker): Promise<EstadoPrs> {
@@ -324,6 +336,90 @@ test('token.save no guarda un token sin los permisos y dice cuál falta', async 
   assert.ok(!sinNada.ok && /Work Items → Read y Code → Read/.test(sinNada.message), JSON.stringify(sinNada))
 
   assert.deepEqual(host.data().secrets, {})
+  await worker.deactivate()
+})
+
+test('proyectos.listar trae los proyectos de la organización, ordenados y con su URL', async () => {
+  fakeAzure(happyAzure)
+  const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' } }) })
+  const lista = value(await worker.request('proyectos.listar', {}))
+  assert.deepEqual(lista, {
+    actual: 'Psinet-core-app',
+    proyectos: [
+      { nombre: 'App Móvil', url: 'https://dev.azure.com/psinet-ti/App%20M%C3%B3vil' },
+      { nombre: 'Datos BI', url: 'https://dev.azure.com/psinet-ti/Datos%20BI' },
+      { nombre: 'Psinet-core-app', url: 'https://dev.azure.com/psinet-ti/Psinet-core-app' }
+    ],
+    aviso: null
+  })
+  const listado = calls.find((c) => c.url.includes('/_apis/projects?'))
+  assert.equal(listado?.url, 'https://dev.azure.com/psinet-ti/_apis/projects?$top=500&api-version=7.1')
+  await worker.deactivate()
+})
+
+test('proyectos.listar reconoce el proyecto del ajuste aunque esté escrito con otras mayúsculas', async () => {
+  fakeAzure(happyAzure)
+  const host = mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' }, settings: { proyecto: 'https://dev.azure.com/psinet-ti/datos%20bi' } })
+  const worker = await mountWorker(main, { host })
+  const lista = value(await worker.request('proyectos.listar', {}))
+  assert.equal(lista.actual, 'Datos BI')
+  assert.equal(lista.proyectos.length, 3)
+  await worker.deactivate()
+})
+
+test('sin el permiso para listar proyectos sigue con el actual y dice qué permiso falta', async () => {
+  for (const status of [401, 403]) {
+    fakeAzure((url, method) => (url.includes('/_apis/projects?') ? { status } : happyAzure(url, method)))
+    const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' } }) })
+    const lista = value(await worker.request('proyectos.listar', {}))
+    assert.deepEqual(lista.proyectos, [{ nombre: 'Psinet-core-app', url: 'https://dev.azure.com/psinet-ti/Psinet-core-app' }])
+    assert.match(lista.aviso ?? '', /le falta el permiso Project and Team → Read/)
+    // El sprint y los PR siguen funcionando con el mismo token.
+    assert.ok((await worker.request('sprint.load', { teamId: null, iterationId: null })).ok)
+    assert.equal((await prsListos(worker)).estado, 'ok')
+    await worker.deactivate()
+  }
+})
+
+test('proyectos.listar: un error de Azure no rompe el selector y un token vencido se informa', async () => {
+  fakeAzure((url, method) => (url.includes('/_apis/projects?') ? { status: 500, body: { message: 'caído' } } : happyAzure(url, method)))
+  const worker = await mountWorker(main, { host: mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' } }) })
+  const lista = value(await worker.request('proyectos.listar', {}))
+  assert.equal(lista.proyectos.length, 1)
+  assert.match(lista.aviso ?? '', /No se pudo traer la lista de proyectos: Azure DevOps respondió 500: caído/)
+
+  fakeAzure(() => ({ status: 401 }))
+  assert.equal(await errorCode(worker.request('proyectos.listar', {})), 'token_invalid')
+  await worker.deactivate()
+
+  const sinToken = await mountWorker(main, { host: mockHost() })
+  assert.equal(await errorCode(sinToken.request('proyectos.listar', {})), 'no_token')
+  await sinToken.deactivate()
+})
+
+test('al cambiar el proyecto del ajuste, los PR se vuelven a consultar en el proyecto nuevo', async () => {
+  fakeAzure(happyAzure)
+  const host = mockHost({ secrets: { [main.TOKEN_KEY]: 'pat' } })
+  const worker = await mountWorker(conOrca, { host })
+  assert.equal((await prsListos(worker)).mios.length, 1)
+
+  // El proyecto nuevo no tiene PR míos: no deben quedar los del anterior.
+  fakeAzure((url, method) =>
+    url.includes('/Datos%20BI/_apis/git/pullrequests?') ? { body: { value: [] } } : happyAzure(url, method)
+  )
+  // Lo mismo que hace el selector del panel: guardar el ajuste (el host avisa el cambio al worker).
+  await orcaDelWorker!.settings.set('proyecto', 'https://dev.azure.com/psinet-ti/Datos%20BI')
+  await new Promise((r) => setTimeout(r, 0))
+  const durante = await worker.request('prs.get', {})
+  assert.deepEqual(durante.mios, [], 'mientras consulta el proyecto nuevo no muestra los PR del anterior')
+  const prs = await prsListos(worker)
+  assert.equal(prs.estado, 'ok')
+  assert.deepEqual(prs.mios, [])
+  assert.ok(calls.some((c) => c.url.includes('/psinet-ti/Datos%20BI/_apis/git/pullrequests?')))
+  // El sprint también usa el proyecto nuevo (equipo por defecto del nuevo, porque no se pide otro).
+  const sprint = value(await worker.request('sprint.load', { teamId: null, iterationId: null }))
+  assert.equal(sprint.project, 'Datos BI')
+  assert.ok(calls.some((c) => c.url.includes('/_apis/projects/Datos%20BI?')))
   await worker.deactivate()
 })
 
